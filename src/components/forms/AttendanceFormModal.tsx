@@ -77,6 +77,7 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
     register,
     handleSubmit,
     reset,
+    trigger,
     watch,
     formState: { errors },
   } = useForm<FormValues>({
@@ -125,6 +126,13 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
     employees,
     reset,
   ]);
+
+  useEffect(() => {
+    const errorFields = Object.keys(errors) as Array<keyof FormValues>;
+    if (open && errorFields.length > 0) {
+      void trigger(errorFields);
+    }
+  }, [t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const watchedStatus = watch("status");
   const watchedIn = watch("checkIn") || "";

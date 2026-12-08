@@ -63,6 +63,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
     register,
     handleSubmit,
     reset,
+    trigger,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -98,6 +99,13 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
       });
     }
   }, [open, device, reset]);
+
+  useEffect(() => {
+    const errorFields = Object.keys(errors) as Array<keyof FormValues>;
+    if (open && errorFields.length > 0) {
+      void trigger(errorFields);
+    }
+  }, [t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSubmit = (values: FormValues) => {
     if (device) {

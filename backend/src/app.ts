@@ -11,10 +11,29 @@ import { authRouter } from "./routes/auth.routes.js";
 export function createApp() {
   const app = express();
 
+  const allowedOrigins = env.frontendOrigin
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const localOriginPattern = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
   app.use(helmet());
   app.use(
     cors({
-      origin: env.frontendOrigin.split(",").map((s) => s.trim()),
+      origin(origin, callback) {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        if (
+          allowedOrigins.includes(origin) ||
+          (env.nodeEnv === "development" && localOriginPattern.test(origin))
+        ) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      },
       credentials: false,
     })
   );

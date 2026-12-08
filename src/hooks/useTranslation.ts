@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useLanguage } from "@/hooks/useLanguage";
 import {
   aiClientService,
@@ -12,10 +12,35 @@ import {
 import type { Language } from "@/types";
 import type { TranslationContextType } from "@/utils/staticTranslationDict";
 
+interface TranslationErrorState {
+  messageEn?: string;
+  messageTa?: string;
+}
+
+function toErrorState(err: unknown): TranslationErrorState {
+  if (err instanceof BackendAPIError) {
+    return { messageEn: err.message, messageTa: err.errorTa };
+  }
+  if (err instanceof Error) {
+    return { messageEn: err.message };
+  }
+  return {};
+}
+
 export function useTranslation() {
   const { language, t } = useLanguage();
   const [isTranslating, setIsTranslating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<TranslationErrorState | null>(
+    null
+  );
+
+  const error = useMemo(() => {
+    if (!errorState) return null;
+    if (language === "ta" && errorState.messageTa) {
+      return errorState.messageTa;
+    }
+    return errorState.messageEn || t.ai.errorFriendly;
+  }, [errorState, language, t.ai.errorFriendly]);
 
   const translateText = useCallback(
     async (params: {
@@ -27,7 +52,7 @@ export function useTranslation() {
       preferredProvider?: AIProviderId;
     }): Promise<TranslateResult> => {
       setIsTranslating(true);
-      setError(null);
+      setErrorState(null);
       try {
         return await aiClientService.translate({
           text: params.text,
@@ -38,19 +63,13 @@ export function useTranslation() {
           preferredProvider: params.preferredProvider,
         });
       } catch (err) {
-        const msg =
-          err instanceof BackendAPIError && language === "ta" && err.errorTa
-            ? err.errorTa
-            : err instanceof Error
-              ? err.message
-              : t.ai.errorFriendly;
-        setError(msg);
+        setErrorState(toErrorState(err));
         throw err;
       } finally {
         setIsTranslating(false);
       }
     },
-    [language, t.ai.errorFriendly]
+    [language]
   );
 
   const detectLanguage = useCallback(
@@ -59,23 +78,17 @@ export function useTranslation() {
       preferredProvider?: AIProviderId
     ): Promise<DetectResult> => {
       setIsTranslating(true);
-      setError(null);
+      setErrorState(null);
       try {
         return await aiClientService.detectLanguage(text, preferredProvider);
       } catch (err) {
-        const msg =
-          err instanceof BackendAPIError && language === "ta" && err.errorTa
-            ? err.errorTa
-            : err instanceof Error
-              ? err.message
-              : t.ai.errorFriendly;
-        setError(msg);
+        setErrorState(toErrorState(err));
         throw err;
       } finally {
         setIsTranslating(false);
       }
     },
-    [language, t.ai.errorFriendly]
+    []
   );
 
   const simplifyText = useCallback(
@@ -86,7 +99,7 @@ export function useTranslation() {
       preferredProvider?: AIProviderId;
     }): Promise<SimplifyResult> => {
       setIsTranslating(true);
-      setError(null);
+      setErrorState(null);
       try {
         return await aiClientService.simplifyText({
           text: params.text,
@@ -95,19 +108,13 @@ export function useTranslation() {
           preferredProvider: params.preferredProvider,
         });
       } catch (err) {
-        const msg =
-          err instanceof BackendAPIError && language === "ta" && err.errorTa
-            ? err.errorTa
-            : err instanceof Error
-              ? err.message
-              : t.ai.errorFriendly;
-        setError(msg);
+        setErrorState(toErrorState(err));
         throw err;
       } finally {
         setIsTranslating(false);
       }
     },
-    [language, t.ai.errorFriendly]
+    [language]
   );
 
   const explainMessage = useCallback(
@@ -118,7 +125,7 @@ export function useTranslation() {
       preferredProvider?: AIProviderId;
     }): Promise<ExplainResult> => {
       setIsTranslating(true);
-      setError(null);
+      setErrorState(null);
       try {
         return await aiClientService.explainMessage({
           message: params.message,
@@ -127,19 +134,13 @@ export function useTranslation() {
           preferredProvider: params.preferredProvider,
         });
       } catch (err) {
-        const msg =
-          err instanceof BackendAPIError && language === "ta" && err.errorTa
-            ? err.errorTa
-            : err instanceof Error
-              ? err.message
-              : t.ai.errorFriendly;
-        setError(msg);
+        setErrorState(toErrorState(err));
         throw err;
       } finally {
         setIsTranslating(false);
       }
     },
-    [language, t.ai.errorFriendly]
+    [language]
   );
 
   const clearLocalCache = useCallback(() => {
