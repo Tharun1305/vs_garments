@@ -5,7 +5,6 @@ import { AIProviderContextProvider } from "@/context/AIProviderContext";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { ToastProvider } from "@/context/ToastContext";
-import { AISettingsPage } from "@/pages/AISettings/AISettingsPage";
 import { AttendancePage } from "@/pages/Attendance/AttendancePage";
 import { BiometricPage } from "@/pages/Biometric/BiometricPage";
 import { DashboardPage } from "@/pages/Dashboard/DashboardPage";
@@ -33,7 +32,6 @@ export const App: React.FC = () => {
                   <Route path="biometric" element={<BiometricPage />} />
                   <Route path="reports" element={<ReportsPage />} />
                   <Route path="settings" element={<SettingsPage />} />
-                  <Route path="ai-settings" element={<AISettingsPage />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>
               </Routes>

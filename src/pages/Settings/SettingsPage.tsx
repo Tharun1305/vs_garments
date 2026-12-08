@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { Link } from "react-router-dom";
 import {
   Building2,
   Clock,
@@ -8,7 +7,6 @@ import {
   Save,
   Settings2,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Upload,
   Users,
@@ -683,13 +681,6 @@ export const SettingsPage: React.FC = () => {
                     }
                   />
                 </div>
-
-                <Button variant="outline" className="w-full" asChild>
-                  <Link to="/ai-settings">
-                    <Sparkles className="h-4 w-4 text-primary" />
-                    {t.nav.aiSettings}
-                  </Link>
-                </Button>
               </CardContent>
             </Card>
 

@@ -112,8 +112,6 @@ export const Navbar: React.FC<NavbarProps> = ({
       return { title: t.nav.biometric, parent: null };
     if (p.startsWith("/reports"))
       return { title: t.nav.reports, parent: null };
-    if (p.startsWith("/ai-settings"))
-      return { title: t.nav.aiSettings, parent: null };
     if (p.startsWith("/settings"))
       return { title: t.nav.settings, parent: null };
     return { title: t.nav.overview, parent: null };

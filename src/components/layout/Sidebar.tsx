@@ -8,7 +8,6 @@ import {
   LayoutDashboard,
   Settings,
   ShieldCheck,
-  Sparkles,
   Users,
   X,
 } from "lucide-react";
@@ -46,7 +45,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { to: "/attendance", label: t.nav.attendance, icon: CalendarCheck2 },
     { to: "/biometric", label: t.nav.biometric, icon: Fingerprint },
     { to: "/reports", label: t.nav.reports, icon: BarChart3 },
-    { to: "/ai-settings", label: t.nav.aiSettings, icon: Sparkles },
     { to: "/settings", label: t.nav.settings, icon: Settings },
   ];
 
