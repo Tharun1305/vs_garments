@@ -72,8 +72,10 @@ export const en = {
     collapseSidebar: "Toggle Sidebar",
   },
   dashboard: {
+    welcomeBack: "Welcome back,",
     title: "Admin Dashboard Overview",
     subtitle: "Today's factory attendance, staff summary & biometric device status at a glance",
+    attendanceRate: "attendance today",
     totalEmployees: "Total Employees",
     activeStaffHint: "Active staff in factory",
     presentToday: "Present Today",
@@ -118,6 +120,11 @@ export const en = {
     allDepartments: "All Departments",
     allStatuses: "All Statuses",
     totalShowing: "Showing {count} of {total} employees",
+    prevPage: "Previous",
+    nextPage: "Next",
+    pageOf: "Page {page} of {pages}",
+    showAll: "Show All",
+    paginatedView: "15 per page",
     table: {
       photo: "Photo",
       rNo: "R.No",

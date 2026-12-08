@@ -83,8 +83,10 @@ export const ta: DeepStringify<TranslationDict> = {
     collapseSidebar: "பக்கப்பட்டியை மாற்று",
   },
   dashboard: {
+    welcomeBack: "நல்வரவு,",
     title: "நிர்வாகி முகப்பு சுருக்கம்",
     subtitle: "இன்றைய வருகை நிலவரம், பணியாளர் எண்ணிக்கை மற்றும் பயோமெட்ரிக் கருவி நிலை",
+    attendanceRate: "இன்றைய வருகை விகிதம்",
     totalEmployees: "மொத்தப் பணியாளர்கள்",
     activeStaffHint: "தற்போது பணிபுரிபவர்கள்",
     presentToday: "இன்று வருகை",
@@ -129,6 +131,11 @@ export const ta: DeepStringify<TranslationDict> = {
     allDepartments: "அனைத்துத் துறைகள்",
     allStatuses: "அனைத்து நிலைகள்",
     totalShowing: "மொத்தம் {total} பேரில் {count} பணியாளர்கள் காட்டப்படுகிறார்கள்",
+    prevPage: "முந்தையது",
+    nextPage: "அடுத்தது",
+    pageOf: "பக்கம் {page} / {pages}",
+    showAll: "அனைத்தையும் காட்டு",
+    paginatedView: "பக்கத்திற்கு 15",
     table: {
       photo: "புகைப்படம்",
       rNo: "வ.எண்",

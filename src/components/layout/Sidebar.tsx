@@ -8,11 +8,11 @@ import {
   LayoutDashboard,
   Settings,
   ShieldCheck,
-  Shirt,
   Sparkles,
   Users,
   X,
 } from "lucide-react";
+import { BrandLogo } from "@/components/common/BrandLogo";
 import { useLanguage } from "@/hooks/useLanguage";
 import { settingsService } from "@/services/settingsService";
 import { cn } from "@/utils/cn";
@@ -56,26 +56,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const renderContent = (isMobile: boolean) => (
     <div className="flex h-full flex-col bg-card text-card-foreground">
       {/* Brand Header */}
-      <div className="flex h-20 items-center justify-between border-b px-4">
+      <div className="flex h-[68px] items-center justify-between border-b px-4">
         <NavLink
           to="/"
           onClick={isMobile ? onCloseMobile : undefined}
           className="flex items-center gap-3 overflow-hidden"
         >
-          {settings.company.logo ? (
-            <img
-              src={settings.company.logo}
-              alt={brandName}
-              className="h-11 w-11 shrink-0 rounded-xl object-cover border"
-            />
-          ) : (
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-              <Shirt className="h-6 w-6" />
-            </div>
-          )}
+          <BrandLogo customLogoUrl={settings.company.logo} size="md" />
           {(!collapsed || isMobile) && (
             <div className="min-w-0">
-              <p className="truncate text-lg font-bold tracking-tight text-foreground">
+              <p className="truncate text-[16px] font-bold tracking-tight text-foreground">
                 {brandName}
               </p>
               <p className="truncate text-xs font-medium text-muted-foreground">
@@ -89,7 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onCloseMobile}
-            className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
             aria-label={t.app.close}
           >
             <X className="h-5 w-5" />
@@ -98,7 +88,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Navigation Modules */}
-      <nav className="flex-1 space-y-1.5 overflow-y-auto px-3 py-4">
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
         {navItems.map((item) => {
           const Icon = item.icon;
           return (
@@ -110,15 +100,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title={collapsed && !isMobile ? item.label : undefined}
               className={({ isActive }) =>
                 cn(
-                  "flex min-h-[48px] items-center gap-3.5 rounded-xl px-3.5 py-2.5 text-base font-medium transition-colors",
+                  "group flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-[15px] font-medium transition-all duration-150",
                   isActive
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-foreground/80 hover:bg-accent hover:text-accent-foreground",
+                    ? "bg-blue-50 text-blue-700 font-semibold border border-blue-200/80 shadow-2xs dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/70"
+                    : "border border-transparent text-foreground/75 hover:bg-muted hover:text-foreground",
                   collapsed && !isMobile && "justify-center px-2"
                 )
               }
             >
-              <Icon className="h-6 w-6 shrink-0" />
+              <Icon className="h-5 w-5 shrink-0" />
               {(!collapsed || isMobile) && (
                 <span className="truncate">{item.label}</span>
               )}
@@ -127,23 +117,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
       </nav>
 
-      {/* Bottom Quick Home + Demo Badge */}
-      <div className="border-t p-3">
+      {/* Bottom Quick Home + Admin Badge */}
+      <div className="border-t p-3 space-y-2">
         <NavLink
           to="/"
           onClick={isMobile ? onCloseMobile : undefined}
           className={cn(
-            "flex min-h-[44px] items-center gap-3 rounded-xl bg-muted/70 px-3.5 py-2 text-sm font-semibold text-foreground hover:bg-muted transition-colors",
+            "flex min-h-[40px] items-center gap-2.5 rounded-lg border bg-muted/40 px-3 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors",
             collapsed && !isMobile && "justify-center px-2"
           )}
           title={t.app.home}
         >
-          <Home className="h-5 w-5 shrink-0 text-primary" />
+          <Home className="h-4 w-4 shrink-0 text-primary" />
           {(!collapsed || isMobile) && <span>{t.app.home}</span>}
         </NavLink>
         {(!collapsed || isMobile) && (
-          <div className="mt-2.5 flex items-center gap-1.5 px-2 text-xs font-semibold text-primary">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+          <div className="flex items-center gap-1.5 px-2 text-xs font-semibold text-muted-foreground">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary" />
             <span>{t.app.adminOnlyBadge}</span>
           </div>
         )}
@@ -153,11 +143,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Collapsible Sidebar */}
+      {/* Fixed / Sticky Desktop Sidebar */}
       <aside
         className={cn(
-          "hidden lg:flex lg:flex-col lg:shrink-0 border-r bg-card transition-all duration-200 no-print",
-          collapsed ? "lg:w-20" : "lg:w-72"
+          "hidden lg:flex lg:flex-col lg:shrink-0 lg:sticky lg:top-0 lg:h-screen border-r bg-card transition-all duration-200 no-print",
+          collapsed ? "lg:w-[76px]" : "lg:w-64"
         )}
       >
         {renderContent(false)}
@@ -167,11 +157,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden no-print">
           <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs transition-opacity"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r bg-card shadow-2xl">
+          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r bg-card shadow-xl">
             {renderContent(true)}
           </aside>
         </div>

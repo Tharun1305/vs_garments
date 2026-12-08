@@ -126,7 +126,7 @@ export const EmployeeProfilePage: React.FC = () => {
               </div>
             </div>
 
-            <div className="rounded-2xl border bg-muted/40 px-5 py-3 text-left sm:text-right">
+            <div className="rounded-xl border bg-muted/40 px-5 py-3 text-left sm:text-right">
               <p className="text-sm text-muted-foreground">
                 {t.employees.table.salary}
               </p>

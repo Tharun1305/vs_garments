@@ -21,7 +21,7 @@ const TableHeader = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <thead
     ref={ref}
-    className={cn("border-b bg-muted/60 [&_tr]:border-b", className)}
+    className={cn("border-b bg-muted/50 [&_tr]:border-b", className)}
     {...props}
   />
 ));
@@ -61,7 +61,7 @@ const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      "h-12 px-4 text-left align-middle text-sm font-semibold text-muted-foreground whitespace-nowrap",
+      "h-11 px-4 text-left align-middle text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap",
       className
     )}
     {...props}
@@ -75,7 +75,7 @@ const TableCell = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <td
     ref={ref}
-    className={cn("px-4 py-3.5 align-middle text-base", className)}
+    className={cn("px-4 py-3 align-middle text-[15px]", className)}
     {...props}
   />
 ));

@@ -13,6 +13,7 @@ import {
   Upload,
   Users,
 } from "lucide-react";
+import { BrandLogo } from "@/components/common/BrandLogo";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { PageHeader } from "@/components/common/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -204,13 +205,7 @@ export const SettingsPage: React.FC = () => {
             </CardHeader>
             <CardContent className="space-y-5">
               <div className="flex flex-wrap items-center gap-4">
-                {settings.company.logo && (
-                  <img
-                    src={settings.company.logo}
-                    alt="Company Logo"
-                    className="h-16 w-16 rounded-2xl border object-cover"
-                  />
-                )}
+                <BrandLogo customLogoUrl={settings.company.logo} size="lg" />
                 <div className="space-y-1.5">
                   <Label>{t.settings.company.logo}</Label>
                   <div className="flex flex-wrap gap-2">

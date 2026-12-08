@@ -315,7 +315,7 @@ export const AISettingsPage: React.FC = () => {
 
       {/* Security & Backend Status Strip */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2 flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/80 p-4 text-blue-950 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-100">
+        <div className="lg:col-span-2 flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50/80 p-4 text-blue-950 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-100">
           <ShieldCheck className="mt-0.5 h-6 w-6 shrink-0 text-blue-600 dark:text-blue-400" />
           <div className="space-y-1 text-sm">
             <p className="font-bold">{t.ai.securityNotice}</p>
@@ -755,7 +755,7 @@ export const AISettingsPage: React.FC = () => {
           )}
 
           {workbenchOutput && (
-            <div className="rounded-2xl border bg-muted/40 p-4 space-y-2.5">
+            <div className="rounded-xl border bg-muted/40 p-4 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-bold text-primary">
                   {t.ai.resultLabel}

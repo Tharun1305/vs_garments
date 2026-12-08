@@ -4,29 +4,29 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/utils/cn";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-[15px] font-medium transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90",
+          "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 hover:shadow-sm",
         destructive:
-          "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
+          "bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 hover:shadow-sm",
         outline:
-          "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
+          "border border-input bg-card text-foreground shadow-xs hover:bg-muted/70 hover:border-slate-300 dark:hover:border-slate-600",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
+        ghost: "hover:bg-muted hover:text-foreground",
         success:
-          "bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500",
+          "bg-emerald-600 text-white shadow-xs hover:bg-emerald-700 hover:shadow-sm dark:bg-emerald-600 dark:hover:bg-emerald-500",
         warning:
-          "bg-amber-600 text-white shadow-sm hover:bg-amber-700",
+          "bg-amber-600 text-white shadow-xs hover:bg-amber-700 hover:shadow-sm",
       },
       size: {
-        default: "min-h-[44px] px-5 py-2.5",
-        sm: "min-h-[38px] rounded-lg px-3.5 py-1.5 text-sm",
-        lg: "min-h-[50px] rounded-xl px-6 py-3 text-base font-semibold",
-        icon: "h-11 w-11",
+        default: "min-h-[42px] px-4 py-2",
+        sm: "min-h-[36px] rounded-lg px-3 py-1.5 text-sm",
+        lg: "min-h-[46px] rounded-lg px-5 py-2.5 text-[15px] font-semibold",
+        icon: "h-10 w-10",
       },
     },
     defaultVariants: {
@@ -57,4 +57,3 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 Button.displayName = "Button";
 
 export { Button, buttonVariants };
-

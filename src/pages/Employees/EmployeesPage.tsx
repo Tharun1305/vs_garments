@@ -1,6 +1,15 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Eye, Pencil, Search, Trash2, UserPlus, Users } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Pencil,
+  Search,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { EmployeeAvatar } from "@/components/common/EmployeeAvatar";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -26,6 +35,8 @@ import { settingsService } from "@/services/settingsService";
 import type { Employee } from "@/types";
 import { formatCurrencyINR } from "@/utils/dateFormatter";
 
+const PAGE_SIZE = 15;
+
 export const EmployeesPage: React.FC = () => {
   const { t, translateDept, translateDesignation, formatText } = useLanguage();
   const { showToast } = useToast();
@@ -34,6 +45,8 @@ export const EmployeesPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [showAll, setShowAll] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
@@ -62,6 +75,22 @@ export const EmployeesPage: React.FC = () => {
     });
   }, [employees, search, deptFilter, statusFilter]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [search, deptFilter, statusFilter]);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredEmployees.length / PAGE_SIZE)
+  );
+  const safePage = Math.min(page, totalPages);
+
+  const visibleEmployees = useMemo(() => {
+    if (showAll) return filteredEmployees;
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredEmployees.slice(start, start + PAGE_SIZE);
+  }, [filteredEmployees, safePage, showAll]);
+
   const handleOpenAdd = () => {
     setEditingEmployee(null);
     setFormOpen(true);
@@ -81,7 +110,7 @@ export const EmployeesPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title={t.employees.title}
         subtitle={t.employees.subtitle}
@@ -95,15 +124,15 @@ export const EmployeesPage: React.FC = () => {
 
       {/* Search & Filter Toolbar */}
       <Card>
-        <CardContent className="p-4 sm:p-5">
+        <CardContent className="p-4">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
             <div className="relative md:col-span-6">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t.employees.searchPlaceholder}
-                className="pl-11"
+                className="pl-10"
               />
             </div>
 
@@ -135,12 +164,23 @@ export const EmployeesPage: React.FC = () => {
             </div>
           </div>
 
-          <p className="mt-3 text-sm font-medium text-muted-foreground">
-            {formatText(t.employees.totalShowing, {
-              count: filteredEmployees.length,
-              total: employees.length,
-            })}
-          </p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+            <span className="font-medium">
+              {formatText(t.employees.totalShowing, {
+                count: filteredEmployees.length,
+                total: employees.length,
+              })}
+            </span>
+            {filteredEmployees.length > PAGE_SIZE && (
+              <button
+                type="button"
+                onClick={() => setShowAll((v) => !v)}
+                className="font-semibold text-primary hover:underline"
+              >
+                {showAll ? t.employees.paginatedView : t.employees.showAll}
+              </button>
+            )}
+          </div>
         </CardContent>
       </Card>
 
@@ -171,16 +211,16 @@ export const EmployeesPage: React.FC = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredEmployees.map((emp) => (
+                {visibleEmployees.map((emp) => (
                   <TableRow key={emp.id}>
                     <TableCell>
                       <EmployeeAvatar
                         name={emp.fullName}
                         photo={emp.photo}
-                        size="md"
+                        size="sm"
                       />
                     </TableCell>
-                    <TableCell className="font-bold text-primary">
+                    <TableCell className="font-semibold text-primary whitespace-nowrap">
                       {emp.id}
                     </TableCell>
                     <TableCell>
@@ -205,7 +245,7 @@ export const EmployeesPage: React.FC = () => {
                       <EmployeeStatusBadge status={emp.status} />
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center justify-end gap-2">
+                      <div className="flex items-center justify-end gap-1.5">
                         <Button variant="outline" size="sm" asChild>
                           <Link to={`/employees/${emp.id}`}>
                             <Eye className="h-4 w-4" />
@@ -221,12 +261,14 @@ export const EmployeesPage: React.FC = () => {
                           {t.app.edit}
                         </Button>
                         <Button
-                          variant="destructive"
+                          variant="outline"
                           size="sm"
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
                           onClick={() => setDeleteTarget(emp)}
+                          title={t.app.delete}
+                          aria-label={t.app.delete}
                         >
                           <Trash2 className="h-4 w-4" />
-                          {t.app.delete}
                         </Button>
                       </div>
                     </TableCell>
@@ -236,9 +278,9 @@ export const EmployeesPage: React.FC = () => {
             </Table>
           </Card>
 
-          {/* Mobile Friendly Cards */}
+          {/* Mobile Cards */}
           <div className="grid grid-cols-1 gap-3 md:hidden">
-            {filteredEmployees.map((emp) => (
+            {visibleEmployees.map((emp) => (
               <Card key={emp.id}>
                 <CardContent className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-3">
@@ -296,6 +338,38 @@ export const EmployeesPage: React.FC = () => {
               </Card>
             ))}
           </div>
+
+          {/* Clean Pagination Controls */}
+          {!showAll && totalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3">
+              <span className="text-sm font-medium text-muted-foreground">
+                {formatText(t.employees.pageOf, {
+                  page: safePage,
+                  pages: totalPages,
+                })}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  {t.employees.prevPage}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  {t.employees.nextPage}
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -329,4 +403,3 @@ export const EmployeesPage: React.FC = () => {
     </div>
   );
 };
-

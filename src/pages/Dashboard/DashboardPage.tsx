@@ -4,6 +4,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -24,7 +25,6 @@ import {
   UserX,
 } from "lucide-react";
 import { EmployeeAvatar } from "@/components/common/EmployeeAvatar";
-import { PageHeader } from "@/components/common/PageHeader";
 import {
   AttendanceSourceBadge,
   AttendanceStatusBadge,
@@ -48,8 +48,19 @@ import {
   getTodayISO,
 } from "@/utils/dateFormatter";
 
+const WEEKDAY_NAMES = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
 export const DashboardPage: React.FC = () => {
-  const { language, t, translateDept, formatText } = useLanguage();
+  const { language, t, translateDept, translateWeekday, formatText } =
+    useLanguage();
   const { theme } = useTheme();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -60,6 +71,9 @@ export const DashboardPage: React.FC = () => {
   const [syncingDeviceId, setSyncingDeviceId] = useState<string | null>(null);
 
   const today = getTodayISO();
+  const weekdayLabel = translateWeekday(
+    WEEKDAY_NAMES[new Date().getDay()] || "Monday"
+  );
 
   const data = useMemo(() => {
     void refreshTick;
@@ -77,6 +91,11 @@ export const DashboardPage: React.FC = () => {
     const connectedDevicesCount = devices.filter(
       (d) => d.status === "Connected"
     ).length;
+
+    const attendancePercent =
+      activeEmployees.length > 0
+        ? Math.round((presentRecords.length / activeEmployees.length) * 100)
+        : 0;
 
     const empMap = new Map(employees.map((e) => [e.id, e]));
 
@@ -103,10 +122,12 @@ export const DashboardPage: React.FC = () => {
     });
 
     return {
+      settings,
       employees,
       activeEmployees,
       presentCount: presentRecords.length,
       absentCount: absentRecords.length,
+      attendancePercent,
       connectedDevicesCount,
       totalDevicesCount: devices.length,
       absentList: absentRecords
@@ -170,16 +191,16 @@ export const DashboardPage: React.FC = () => {
       value: String(data.activeEmployees.length),
       hint: t.dashboard.activeStaffHint,
       icon: Users,
-      color: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
+      color: "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400",
       to: "/employees",
     },
     {
       title: t.dashboard.presentToday,
       value: String(data.presentCount),
-      hint: `${t.dashboard.todayBannerPrefix} ${data.presentCount} ${t.dashboard.todayBannerSuffix}`,
+      hint: `${data.attendancePercent}% ${t.dashboard.attendanceRate}`,
       icon: UserCheck,
       color:
-        "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+        "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400",
       to: "/attendance",
     },
     {
@@ -187,7 +208,7 @@ export const DashboardPage: React.FC = () => {
       value: String(data.absentCount),
       hint: formatDateDDMMYYYY(today),
       icon: UserX,
-      color: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
+      color: "bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400",
       to: "/attendance",
     },
     {
@@ -196,51 +217,61 @@ export const DashboardPage: React.FC = () => {
       hint: t.dashboard.biometricHint,
       icon: Fingerprint,
       color:
-        "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
+        "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400",
       to: "/biometric",
     },
   ];
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={t.dashboard.title}
-        subtitle={t.dashboard.subtitle}
-        actions={
-          <div className="inline-flex items-center gap-2 rounded-xl border bg-card px-4 py-2 text-base font-semibold text-foreground shadow-sm">
-            <CalendarDays className="h-5 w-5 text-primary" />
+      {/* Welcome Header & Today Date */}
+      <div className="flex flex-col gap-3 rounded-xl border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+            {t.dashboard.welcomeBack} {data.settings.app.adminName}
+          </h1>
+          <p className="mt-0.5 text-sm text-muted-foreground sm:text-[15px]">
+            {t.dashboard.subtitle}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center gap-2 rounded-lg border bg-background px-3.5 py-2 text-sm font-medium text-foreground">
+            <CalendarDays className="h-4 w-4 text-primary" />
             <span>
-              {t.dashboard.todayBannerPrefix}{" "}
-              <span className="text-emerald-600 dark:text-emerald-400">
-                {data.presentCount}
-              </span>{" "}
+              {weekdayLabel}, {formatDateDDMMYYYY(today)}
+            </span>
+          </div>
+          <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-sm font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300">
+            <span>
+              {t.dashboard.todayBannerPrefix} {data.presentCount}{" "}
               {t.dashboard.todayBannerSuffix}
             </span>
           </div>
-        }
-      />
+        </div>
+      </div>
 
-      {/* Four Large Admin Summary Cards */}
+      {/* Four Clean Summary Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {summaryCards.map((card) => {
           const Icon = card.icon;
           return (
             <Link key={card.title} to={card.to} className="group block">
-              <Card className="h-full transition-all hover:border-primary/50 hover:shadow-md">
+              <Card className="h-full hover:-translate-y-0.5 hover:border-blue-300/80 hover:shadow-md dark:hover:border-blue-700/80">
                 <CardContent className="p-5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-muted-foreground">
                         {card.title}
                       </p>
-                      <p className="mt-2 text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+                      <p className="mt-2 text-3xl font-bold tracking-tight text-foreground">
                         {card.value}
                       </p>
                     </div>
                     <div
-                      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${card.color}`}
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${card.color}`}
                     >
-                      <Icon className="h-6 w-6" />
+                      <Icon className="h-5 w-5" />
                     </div>
                   </div>
                   <p className="mt-3 truncate text-xs font-medium text-muted-foreground">
@@ -253,10 +284,10 @@ export const DashboardPage: React.FC = () => {
         })}
       </div>
 
-      {/* Quick Action Buttons */}
+      {/* Quick Actions */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-lg">{t.dashboard.quickActions}</CardTitle>
+          <CardTitle>{t.dashboard.quickActions}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -270,20 +301,20 @@ export const DashboardPage: React.FC = () => {
             </Button>
             <Button
               size="lg"
-              variant="success"
+              variant="outline"
               className="w-full justify-start"
               onClick={() => setMarkAttOpen(true)}
             >
-              <CalendarCheck2 className="h-5 w-5" />
+              <CalendarCheck2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
               {t.dashboard.markAttendance}
             </Button>
             <Button
               size="lg"
               variant="outline"
-              className="w-full justify-start border-indigo-200 bg-indigo-50/70 text-indigo-900 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-900/60"
+              className="w-full justify-start"
               onClick={() => navigate("/biometric")}
             >
-              <Fingerprint className="h-5 w-5" />
+              <Fingerprint className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
               {t.dashboard.manageBiometric}
             </Button>
             <Button
@@ -300,7 +331,7 @@ export const DashboardPage: React.FC = () => {
       </Card>
 
       {/* Main Content Grid: Chart + Biometric Devices */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle>{t.dashboard.attendanceSummaryChart}</CardTitle>
@@ -316,26 +347,27 @@ export const DashboardPage: React.FC = () => {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   data={data.deptData}
-                  margin={{ top: 10, right: 16, left: -10, bottom: 10 }}
+                  margin={{ top: 10, right: 16, left: -12, bottom: 16 }}
                 >
                   <CartesianGrid
                     strokeDasharray="3 3"
+                    vertical={false}
                     stroke={theme === "dark" ? "#334155" : "#e2e8f0"}
                   />
                   <XAxis
                     dataKey="dept"
                     tick={{
-                      fill: theme === "dark" ? "#cbd5e1" : "#334155",
+                      fill: theme === "dark" ? "#cbd5e1" : "#475569",
                       fontSize: 12,
                     }}
                     interval={0}
-                    angle={-12}
+                    angle={-10}
                     textAnchor="end"
-                    height={55}
+                    height={52}
                   />
                   <YAxis
                     tick={{
-                      fill: theme === "dark" ? "#cbd5e1" : "#334155",
+                      fill: theme === "dark" ? "#cbd5e1" : "#475569",
                       fontSize: 12,
                     }}
                     allowDecimals={false}
@@ -344,21 +376,24 @@ export const DashboardPage: React.FC = () => {
                     contentStyle={{
                       backgroundColor: theme === "dark" ? "#1e293b" : "#ffffff",
                       borderColor: theme === "dark" ? "#334155" : "#cbd5e1",
-                      borderRadius: "12px",
+                      borderRadius: "10px",
                       color: theme === "dark" ? "#f8fafc" : "#0f172a",
                     }}
                   />
+                  <Legend wrapperStyle={{ fontSize: "13px" }} />
                   <Bar
                     dataKey="present"
                     name={t.dashboard.presentLabel}
                     fill="#2563eb"
-                    radius={[6, 6, 0, 0]}
+                    radius={[5, 5, 0, 0]}
+                    barSize={24}
                   />
                   <Bar
                     dataKey="absentOrLeave"
                     name={t.dashboard.absentLabel}
                     fill="#f59e0b"
-                    radius={[6, 6, 0, 0]}
+                    radius={[5, 5, 0, 0]}
+                    barSize={24}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -380,14 +415,14 @@ export const DashboardPage: React.FC = () => {
               {t.dashboard.viewAll}
             </Link>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-2.5">
             {data.devices.map((dev) => (
               <div
                 key={dev.id}
-                className="flex items-center justify-between gap-3 rounded-xl border bg-muted/30 p-3"
+                className="flex items-center justify-between gap-3 rounded-lg border bg-muted/25 p-3 hover:bg-muted/45 transition-colors"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-foreground">
+                  <p className="truncate text-sm font-semibold text-foreground">
                     {dev.name}
                   </p>
                   <p className="text-xs text-muted-foreground">
@@ -420,7 +455,7 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* Bottom 3-Column Row */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Today's Attendance */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-3">
@@ -432,12 +467,12 @@ export const DashboardPage: React.FC = () => {
               {t.dashboard.viewAll}
             </Link>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-2.5">
             {data.recentCheckins.map(({ record, employee }) =>
               employee ? (
                 <div
                   key={record.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border p-3"
+                  className="flex items-center justify-between gap-2 rounded-lg border p-2.5 hover:bg-muted/30 transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <EmployeeAvatar
@@ -448,7 +483,7 @@ export const DashboardPage: React.FC = () => {
                     <div className="min-w-0">
                       <Link
                         to={`/employees/${employee.id}`}
-                        className="block truncate text-sm font-bold hover:text-primary"
+                        className="block truncate text-sm font-semibold hover:text-primary"
                       >
                         {employee.fullName}
                       </Link>
@@ -480,7 +515,7 @@ export const DashboardPage: React.FC = () => {
           </CardHeader>
           <CardContent className="space-y-3">
             {data.absentList.length === 0 ? (
-              <div className="flex items-center gap-3 rounded-xl bg-emerald-50 p-4 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
+              <div className="flex items-center gap-3 rounded-lg bg-emerald-50 p-3.5 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
                 <CheckCircle2 className="h-5 w-5 shrink-0" />
                 <p className="text-sm font-medium">
                   {t.dashboard.noAbsentToday}
@@ -491,16 +526,16 @@ export const DashboardPage: React.FC = () => {
                 employee ? (
                   <div
                     key={record.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-red-200/70 bg-red-50/40 p-3 dark:border-red-900/50 dark:bg-red-950/20"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-red-200/70 bg-red-50/40 p-2.5 dark:border-red-900/50 dark:bg-red-950/20"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <EmployeeAvatar
                         name={employee.fullName}
                         photo={employee.photo}
                         size="sm"
                       />
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold">
+                        <p className="truncate text-sm font-semibold">
                           {employee.fullName} ({employee.id})
                         </p>
                         <p className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -523,7 +558,7 @@ export const DashboardPage: React.FC = () => {
 
             {/* Upcoming Holidays */}
             <div className="pt-3 border-t">
-              <h4 className="mb-2.5 text-base font-bold text-foreground">
+              <h4 className="mb-2 text-sm font-bold text-foreground">
                 {t.dashboard.upcomingHolidays}
               </h4>
               {data.holidays.length === 0 ? (
@@ -531,11 +566,11 @@ export const DashboardPage: React.FC = () => {
                   {t.dashboard.noHolidays}
                 </p>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-1.5">
                   {data.holidays.map((hol) => (
                     <div
                       key={hol.id}
-                      className="flex items-center justify-between rounded-xl bg-muted/50 px-3 py-2 text-sm"
+                      className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2 text-sm"
                     >
                       <span className="font-medium">
                         {language === "ta" ? hol.nameTa : hol.name}
@@ -562,12 +597,12 @@ export const DashboardPage: React.FC = () => {
               {t.dashboard.viewAll}
             </Link>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-2.5">
             {data.recentEmployees.map((emp) => (
               <Link
                 key={emp.id}
                 to={`/employees/${emp.id}`}
-                className="flex items-center justify-between gap-3 rounded-xl border p-3 hover:bg-accent/50 transition-colors"
+                className="flex items-center justify-between gap-3 rounded-lg border p-2.5 hover:bg-muted/40 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <EmployeeAvatar
@@ -576,7 +611,7 @@ export const DashboardPage: React.FC = () => {
                     size="sm"
                   />
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-foreground">
+                    <p className="truncate text-sm font-semibold text-foreground">
                       {emp.fullName}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">

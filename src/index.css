@@ -4,47 +4,47 @@
 
 @layer base {
   :root {
-    --background: 210 40% 98%;
+    --background: 214 32% 96%;
     --foreground: 222 47% 11%;
     --card: 0 0% 100%;
     --card-foreground: 222 47% 11%;
     --popover: 0 0% 100%;
     --popover-foreground: 222 47% 11%;
     --primary: 221 83% 53%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 214 32% 94%;
-    --secondary-foreground: 222 47% 11%;
-    --muted: 214 32% 95%;
-    --muted-foreground: 215 16% 42%;
-    --accent: 226 100% 96%;
-    --accent-foreground: 224 76% 48%;
-    --destructive: 0 78% 52%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214 32% 88%;
-    --input: 214 32% 86%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 214 28% 93%;
+    --secondary-foreground: 222 47% 15%;
+    --muted: 214 28% 94%;
+    --muted-foreground: 215 16% 43%;
+    --accent: 214 95% 95%;
+    --accent-foreground: 221 83% 45%;
+    --destructive: 0 76% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 214 24% 87%;
+    --input: 214 24% 84%;
     --ring: 221 83% 53%;
     --radius: 0.75rem;
   }
 
   .dark {
-    --background: 222 47% 9%;
+    --background: 222 42% 8%;
     --foreground: 210 40% 96%;
-    --card: 222 42% 13%;
+    --card: 222 36% 12%;
     --card-foreground: 210 40% 96%;
-    --popover: 222 42% 13%;
+    --popover: 222 36% 12%;
     --popover-foreground: 210 40% 96%;
     --primary: 217 91% 60%;
     --primary-foreground: 222 47% 11%;
-    --secondary: 217 33% 20%;
+    --secondary: 217 28% 18%;
     --secondary-foreground: 210 40% 96%;
-    --muted: 217 33% 18%;
+    --muted: 217 28% 17%;
     --muted-foreground: 215 20% 70%;
-    --accent: 224 45% 22%;
+    --accent: 221 44% 20%;
     --accent-foreground: 213 94% 78%;
     --destructive: 0 72% 55%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217 33% 24%;
-    --input: 217 33% 24%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 217 26% 21%;
+    --input: 217 26% 23%;
     --ring: 217 91% 60%;
   }
 
@@ -61,7 +61,28 @@
   }
 }
 
-/* Smooth print formatting for Payslips and Reports */
+@keyframes pageFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-page-enter {
+  animation: pageFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-page-enter {
+    animation: none;
+  }
+}
+
+/* Clean print formatting for Reports */
 @media print {
   body {
     background: #ffffff !important;
@@ -78,4 +99,3 @@
     border: 1px solid #cbd5e1 !important;
   }
 }
-
