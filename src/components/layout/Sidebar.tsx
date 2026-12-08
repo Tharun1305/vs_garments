@@ -3,9 +3,7 @@ import { NavLink } from "react-router-dom";
 import {
   BarChart3,
   CalendarCheck2,
-  CalendarOff,
   Fingerprint,
-  IndianRupee,
   LayoutDashboard,
   Settings,
   Shirt,
@@ -14,7 +12,6 @@ import {
   X,
 } from "lucide-react";
 import { useLanguage } from "@/hooks/useLanguage";
-import { leaveService } from "@/services/leaveService";
 import { settingsService } from "@/services/settingsService";
 import { cn } from "@/utils/cn";
 
@@ -53,7 +50,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   void syncTick;
   const settings = settingsService.get();
-  const pendingLeavesCount = leaveService.getPendingCount();
 
   const navGroups: NavGroup[] = [
     {
@@ -62,13 +58,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { to: "/", label: t.nav.overview, icon: LayoutDashboard, end: true },
         { to: "/employees", label: t.nav.employees, icon: Users },
         { to: "/attendance", label: t.nav.attendance, icon: CalendarCheck2 },
-        { to: "/payroll", label: t.nav.payroll, icon: IndianRupee },
-        {
-          to: "/leaves",
-          label: t.nav.leaves,
-          icon: CalendarOff,
-          badge: pendingLeavesCount > 0 ? pendingLeavesCount : undefined,
-        },
       ],
     },
     {

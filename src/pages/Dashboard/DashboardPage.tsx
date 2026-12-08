@@ -14,25 +14,21 @@ import {
   BarChart3,
   CalendarCheck,
   CalendarCheck2,
-  CalendarClock,
   CalendarDays,
-  Check,
   Fingerprint,
+  Phone,
   RefreshCw,
   UserCheck,
   UserPlus,
   Users,
   UserX,
-  X,
 } from "lucide-react";
-import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { EmployeeAvatar } from "@/components/common/EmployeeAvatar";
 import { PageHeader } from "@/components/common/PageHeader";
 import {
   AttendanceSourceBadge,
   AttendanceStatusBadge,
   DeviceStatusBadge,
-  LeaveStatusBadge,
 } from "@/components/common/StatusBadge";
 import { AttendanceFormModal } from "@/components/forms/AttendanceFormModal";
 import { EmployeeFormModal } from "@/components/forms/EmployeeFormModal";
@@ -44,9 +40,7 @@ import { useToast } from "@/hooks/useToast";
 import { attendanceService } from "@/services/attendanceService";
 import { biometricService } from "@/services/biometricService";
 import { employeeService } from "@/services/employeeService";
-import { leaveService } from "@/services/leaveService";
 import { settingsService } from "@/services/settingsService";
-import type { LeaveRequest } from "@/types";
 import {
   formatDateDDMMYYYY,
   formatDateTimeDDMMYYYY,
@@ -54,7 +48,7 @@ import {
 } from "@/utils/dateFormatter";
 
 export const DashboardPage: React.FC = () => {
-  const { t, translateDept, formatText } = useLanguage();
+  const { language, t, translateDept, formatText } = useLanguage();
   const { theme } = useTheme();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -63,10 +57,6 @@ export const DashboardPage: React.FC = () => {
   const [addEmpOpen, setAddEmpOpen] = useState(false);
   const [markAttOpen, setMarkAttOpen] = useState(false);
   const [syncingDeviceId, setSyncingDeviceId] = useState<string | null>(null);
-  const [reviewAction, setReviewAction] = useState<{
-    request: LeaveRequest;
-    decision: "Approved" | "Rejected";
-  } | null>(null);
 
   const today = getTodayISO();
 
@@ -76,9 +66,7 @@ export const DashboardPage: React.FC = () => {
     const activeEmployees = employees.filter((e) => e.status === "Active");
     const todayAttendance = attendanceService.getByDate(today);
     const devices = biometricService.getDevices();
-    const pendingLeaves = leaveService
-      .getAll()
-      .filter((l) => l.status === "Pending");
+    const holidays = attendanceService.getUpcomingHolidays();
     const settings = settingsService.get();
 
     const presentRecords = todayAttendance.filter(
@@ -120,15 +108,32 @@ export const DashboardPage: React.FC = () => {
       absentCount: absentRecords.length,
       connectedDevicesCount,
       totalDevicesCount: devices.length,
+      absentList: absentRecords
+        .map((r) => ({ record: r, employee: empMap.get(r.employeeId) }))
+        .filter((x) => Boolean(x.employee)),
       recentCheckins: presentRecords
         .slice(0, 5)
         .map((r) => ({ record: r, employee: empMap.get(r.employeeId) }))
         .filter((x) => Boolean(x.employee)),
       devices,
-      pendingLeaves: pendingLeaves.slice(0, 4),
+      holidays: holidays.slice(0, 3),
       deptData,
     };
   }, [refreshTick, today, translateDept]);
+
+  const handleQuickMarkPresent = (employeeId: string) => {
+    attendanceService.upsertRecord({
+      employeeId,
+      date: today,
+      status: "Present",
+      checkIn: "09:00",
+      checkOut: "18:00",
+      source: "Manual",
+      notes: "Marked present from Dashboard",
+    });
+    showToast(t.attendance.toast.saved, "success");
+    setRefreshTick((v) => v + 1);
+  };
 
   const handleQuickSyncDevice = (deviceId: string) => {
     setSyncingDeviceId(deviceId);
@@ -155,19 +160,6 @@ export const DashboardPage: React.FC = () => {
         setRefreshTick((v) => v + 1);
       }
     }, 650);
-  };
-
-  const handleConfirmLeaveReview = () => {
-    if (!reviewAction) return;
-    leaveService.review(reviewAction.request.id, reviewAction.decision);
-    showToast(
-      reviewAction.decision === "Approved"
-        ? t.leave.toast.approved
-        : t.leave.toast.rejected,
-      reviewAction.decision === "Approved" ? "success" : "info"
-    );
-    setReviewAction(null);
-    setRefreshTick((v) => v + 1);
   };
 
   const summaryCards = [
@@ -211,7 +203,6 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* 3. Dashboard Heading with Subtitle and Today's Date / Status */}
       <PageHeader
         title={t.dashboard.title}
         subtitle={t.dashboard.subtitle}
@@ -231,7 +222,7 @@ export const DashboardPage: React.FC = () => {
         }
       />
 
-      {/* 4. Four Equal-Sized KPI Cards in One Perfectly Aligned Row */}
+      {/* Four Equal-Sized KPI Cards */}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
         {summaryCards.map((card) => {
           const Icon = card.icon;
@@ -264,7 +255,7 @@ export const DashboardPage: React.FC = () => {
         })}
       </div>
 
-      {/* 5. Quick Actions in a Clean, Evenly Spaced Horizontal Layout */}
+      {/* Quick Actions */}
       <Card>
         <CardHeader className="pb-3 pt-5">
           <CardTitle className="text-base font-bold">
@@ -308,7 +299,7 @@ export const DashboardPage: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* 6. Main Section: Department Attendance Chart (Left, 65%) & Biometric Device Status (Right, 35%) */}
+      {/* Main Section: Department Attendance Chart & Biometric Device Status */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[13fr_7fr]">
         <Card className="flex flex-col">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
@@ -396,7 +387,7 @@ export const DashboardPage: React.FC = () => {
           </CardContent>
         </Card>
 
-        {/* Biometric Device Status (Right, 35%) */}
+        {/* Biometric Device Status */}
         <Card className="flex flex-col">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
             <CardTitle className="flex items-center gap-2 text-base font-bold">
@@ -452,7 +443,7 @@ export const DashboardPage: React.FC = () => {
         </Card>
       </div>
 
-      {/* 7. Bottom Section: Recent Attendance Activity (Left) & Pending Leave Approvals (Right) */}
+      {/* Bottom Section: Recent Attendance Activity (Left) & Absent Employees + Holidays (Right) */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* Recent Attendance Activity */}
         <Card className="flex flex-col">
@@ -510,73 +501,92 @@ export const DashboardPage: React.FC = () => {
           </CardContent>
         </Card>
 
-        {/* Pending Leave Approvals */}
+        {/* Absent Employees Today & Upcoming Holidays */}
         <Card className="flex flex-col">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
             <CardTitle className="flex items-center gap-2 text-base font-bold">
-              <CalendarClock className="h-4 w-4 shrink-0 text-amber-500" />
-              <span>{t.dashboard.pendingLeaveTitle}</span>
+              <UserX className="h-4 w-4 shrink-0 text-rose-500" />
+              <span>{t.dashboard.absentEmployees}</span>
             </CardTitle>
             <Link
-              to="/leaves"
+              to="/attendance"
               className="text-xs font-semibold text-primary hover:underline"
             >
               {t.dashboard.viewAll}
             </Link>
           </CardHeader>
-          <CardContent className="flex-1 space-y-2.5">
-            {data.pendingLeaves.length === 0 ? (
-              <div className="flex items-center justify-center gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-6 text-emerald-700 dark:text-emerald-300">
+          <CardContent className="flex-1 space-y-3">
+            {data.absentList.length === 0 ? (
+              <div className="flex items-center justify-center gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-5 text-emerald-700 dark:text-emerald-300">
                 <CalendarCheck className="h-5 w-5 shrink-0" />
                 <p className="text-sm font-medium">
-                  {t.dashboard.noPendingLeaves}
+                  {t.dashboard.noAbsentToday}
                 </p>
               </div>
             ) : (
-              data.pendingLeaves.map((req) => (
-                <div
-                  key={req.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-white/50 dark:bg-white/[0.03] p-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="truncate text-sm font-bold text-foreground">
-                        {req.employeeName}
-                      </p>
-                      <LeaveStatusBadge status={req.status} />
+              <div className="space-y-2.5">
+                {data.absentList.map(({ record, employee }) =>
+                  employee ? (
+                    <div
+                      key={record.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/20 bg-rose-500/5 p-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <EmployeeAvatar
+                          name={employee.fullName}
+                          photo={employee.photo}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-foreground">
+                            {employee.fullName} ({employee.id})
+                          </p>
+                          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <Phone className="h-3 w-3" />
+                            {employee.phone}
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="success"
+                        className="h-8 px-2.5 text-xs"
+                        onClick={() => handleQuickMarkPresent(employee.id)}
+                      >
+                        {t.dashboard.markPresentNow}
+                      </Button>
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                      {t.leave.leaveTypes[req.leaveType]} •{" "}
-                      {formatDateDDMMYYYY(req.fromDate)} ({req.days} {t.app.days})
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 px-2.5 text-xs text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-500/10"
-                      onClick={() =>
-                        setReviewAction({ request: req, decision: "Rejected" })
-                      }
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      {t.leave.reject}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="success"
-                      className="h-8 px-2.5 text-xs"
-                      onClick={() =>
-                        setReviewAction({ request: req, decision: "Approved" })
-                      }
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      {t.leave.approve}
-                    </Button>
-                  </div>
-                </div>
-              ))
+                  ) : null
+                )}
+              </div>
             )}
+
+            <div className="border-t border-border/50 pt-3">
+              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                {t.dashboard.upcomingHolidays}
+              </h4>
+              {data.holidays.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {t.dashboard.noHolidays}
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {data.holidays.map((hol) => (
+                    <div
+                      key={hol.id}
+                      className="flex items-center justify-between rounded-xl border border-border/50 bg-white/40 dark:bg-white/[0.02] px-3 py-2 text-sm"
+                    >
+                      <span className="font-medium">
+                        {language === "ta" ? hol.nameTa : hol.name}
+                      </span>
+                      <span className="text-xs font-semibold text-primary">
+                        {formatDateDDMMYYYY(hol.date)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -594,42 +604,6 @@ export const DashboardPage: React.FC = () => {
         employees={data.employees}
         initialDate={today}
         onSaved={() => setRefreshTick((v) => v + 1)}
-      />
-
-      {/* Leave Approve / Reject Confirmation Dialog */}
-      <ConfirmDialog
-        open={Boolean(reviewAction)}
-        onOpenChange={(open) => !open && setReviewAction(null)}
-        title={
-          reviewAction?.decision === "Approved"
-            ? t.leave.confirmApprove.title
-            : t.leave.confirmReject.title
-        }
-        description={
-          reviewAction
-            ? formatText(
-                reviewAction.decision === "Approved"
-                  ? t.leave.confirmApprove.message
-                  : t.leave.confirmReject.message,
-                {
-                  days: reviewAction.request.days,
-                  type: t.leave.leaveTypes[reviewAction.request.leaveType],
-                  name: reviewAction.request.employeeName,
-                  from: formatDateDDMMYYYY(reviewAction.request.fromDate),
-                  to: formatDateDDMMYYYY(reviewAction.request.toDate),
-                }
-              )
-            : ""
-        }
-        confirmLabel={
-          reviewAction?.decision === "Approved"
-            ? t.leave.approve
-            : t.leave.reject
-        }
-        variant={
-          reviewAction?.decision === "Approved" ? "default" : "destructive"
-        }
-        onConfirm={handleConfirmLeaveReview}
       />
     </div>
   );

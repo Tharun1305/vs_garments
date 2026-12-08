@@ -18,7 +18,6 @@ import { useTheme } from "@/hooks/useTheme";
 import { attendanceService } from "@/services/attendanceService";
 import { biometricService } from "@/services/biometricService";
 import { employeeService } from "@/services/employeeService";
-import { leaveService } from "@/services/leaveService";
 import { settingsService } from "@/services/settingsService";
 import { cn } from "@/utils/cn";
 import { getTodayISO } from "@/utils/dateFormatter";
@@ -76,16 +75,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     const disconnectedDevices = biometricService
       .getDevices()
       .filter((d) => d.status === "Disconnected" || d.status === "Error").length;
-    const pendingLeaves = leaveService.getPendingCount();
 
     const items: Array<{ id: string; text: string; to: string }> = [];
-    if (pendingLeaves > 0) {
-      items.push({
-        id: "leaves",
-        text: `${pendingLeaves} ${t.topbar.pendingLeaveAlert}`,
-        to: "/leaves",
-      });
-    }
     if (todayAbsent > 0) {
       items.push({
         id: "absent",
@@ -120,10 +111,6 @@ export const Navbar: React.FC<NavbarProps> = ({
       return { title: t.nav.attendance, parent: null };
     if (p.startsWith("/biometric"))
       return { title: t.nav.biometric, parent: null };
-    if (p.startsWith("/payroll"))
-      return { title: t.nav.payroll, parent: null };
-    if (p.startsWith("/leaves"))
-      return { title: t.nav.leaves, parent: null };
     if (p.startsWith("/reports"))
       return { title: t.nav.reports, parent: null };
     if (p.startsWith("/settings"))
