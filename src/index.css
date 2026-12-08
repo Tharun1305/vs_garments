@@ -4,48 +4,48 @@
 
 @layer base {
   :root {
-    --background: 214 32% 96%;
+    --background: 220 33% 97%;
     --foreground: 222 47% 11%;
     --card: 0 0% 100%;
     --card-foreground: 222 47% 11%;
     --popover: 0 0% 100%;
     --popover-foreground: 222 47% 11%;
-    --primary: 221 83% 53%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 214 28% 93%;
-    --secondary-foreground: 222 47% 15%;
-    --muted: 214 28% 94%;
-    --muted-foreground: 215 16% 43%;
-    --accent: 214 95% 95%;
-    --accent-foreground: 221 83% 45%;
-    --destructive: 0 76% 50%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 214 24% 87%;
-    --input: 214 24% 84%;
-    --ring: 221 83% 53%;
-    --radius: 0.75rem;
+    --primary: 224 82% 54%;
+    --primary-foreground: 210 40% 98%;
+    --secondary: 220 27% 93%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 220 25% 94%;
+    --muted-foreground: 215 16% 42%;
+    --accent: 226 100% 95%;
+    --accent-foreground: 228 76% 48%;
+    --destructive: 0 78% 52%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 220 26% 88%;
+    --input: 220 24% 86%;
+    --ring: 224 82% 54%;
+    --radius: 1rem;
   }
 
   .dark {
-    --background: 222 42% 8%;
-    --foreground: 210 40% 96%;
-    --card: 222 36% 12%;
-    --card-foreground: 210 40% 96%;
-    --popover: 222 36% 12%;
-    --popover-foreground: 210 40% 96%;
-    --primary: 217 91% 60%;
-    --primary-foreground: 222 47% 11%;
-    --secondary: 217 28% 18%;
+    --background: 225 48% 5%;
+    --foreground: 210 40% 97%;
+    --card: 224 40% 10%;
+    --card-foreground: 210 40% 97%;
+    --popover: 224 40% 11%;
+    --popover-foreground: 210 40% 97%;
+    --primary: 217 92% 62%;
+    --primary-foreground: 222 47% 8%;
+    --secondary: 222 30% 16%;
     --secondary-foreground: 210 40% 96%;
-    --muted: 217 28% 17%;
-    --muted-foreground: 215 20% 70%;
-    --accent: 221 44% 20%;
-    --accent-foreground: 213 94% 78%;
-    --destructive: 0 72% 55%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 217 26% 21%;
-    --input: 217 26% 23%;
-    --ring: 217 91% 60%;
+    --muted: 223 30% 14%;
+    --muted-foreground: 215 20% 68%;
+    --accent: 235 45% 20%;
+    --accent-foreground: 217 95% 78%;
+    --destructive: 0 74% 56%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 222 28% 20%;
+    --input: 222 28% 20%;
+    --ring: 217 92% 62%;
   }
 
   * {
@@ -54,17 +54,69 @@
 
   html {
     font-size: 16px;
+    scroll-behavior: smooth;
   }
 
   body {
-    @apply bg-background text-foreground font-sans text-base leading-relaxed transition-colors duration-200;
+    @apply bg-background text-foreground font-sans text-base leading-relaxed antialiased transition-colors duration-300;
+  }
+}
+
+@layer components {
+  /* Ambient layered SaaS background */
+  .ambient-canvas {
+    position: relative;
+    background-color: hsl(var(--background));
+    background-image:
+      radial-gradient(at 8% 8%, rgba(59, 130, 246, 0.14) 0px, transparent 48%),
+      radial-gradient(at 92% 12%, rgba(99, 102, 241, 0.13) 0px, transparent 46%),
+      radial-gradient(at 50% 95%, rgba(14, 165, 233, 0.08) 0px, transparent 50%);
+    background-attachment: fixed;
+  }
+
+  .dark .ambient-canvas {
+    background-color: #050814;
+    background-image:
+      radial-gradient(at 10% 6%, rgba(37, 99, 235, 0.22) 0px, transparent 46%),
+      radial-gradient(at 90% 14%, rgba(139, 92, 246, 0.2) 0px, transparent 46%),
+      radial-gradient(at 50% 96%, rgba(6, 182, 212, 0.1) 0px, transparent 52%);
+    background-attachment: fixed;
+  }
+
+  /* Frosted Glass Panel */
+  .glass-panel {
+    @apply bg-white/75 dark:bg-slate-900/55 backdrop-blur-xl border border-white/70 dark:border-white/10;
+    box-shadow:
+      0 10px 35px -10px rgba(15, 23, 42, 0.08),
+      0 1px 0 0 rgba(255, 255, 255, 0.8) inset;
+  }
+
+  .dark .glass-panel {
+    box-shadow:
+      0 14px 40px -10px rgba(0, 0, 0, 0.55),
+      0 1px 0 0 rgba(255, 255, 255, 0.08) inset;
+  }
+
+  /* Floating Glass Card with subtle hover lift */
+  .glass-card {
+    @apply glass-panel rounded-2xl transition-all duration-200;
+  }
+
+  .glass-card-interactive {
+    @apply glass-card hover:-translate-y-0.5 hover:border-blue-300/70 dark:hover:border-blue-400/25;
+  }
+
+  /* Premium Glass Button */
+  .glass-button {
+    @apply bg-white/70 dark:bg-white/5 backdrop-blur-md border border-slate-200/80 dark:border-white/15 hover:bg-white/95 dark:hover:bg-white/10 transition-all duration-200;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
   }
 }
 
 @keyframes pageFadeIn {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -72,19 +124,36 @@
   }
 }
 
-.animate-page-enter {
-  animation: pageFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+.animate-page-in {
+  animation: pageFadeIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-page-enter {
+  .animate-page-in {
     animation: none;
   }
 }
 
-/* Clean print formatting for Reports */
+/* Refined scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
+}
+
+/* Smooth print formatting for Payslips and Reports */
 @media print {
-  body {
+  body,
+  .ambient-canvas {
     background: #ffffff !important;
     color: #000000 !important;
   }
@@ -97,5 +166,6 @@
   .print-card {
     box-shadow: none !important;
     border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
   }
 }

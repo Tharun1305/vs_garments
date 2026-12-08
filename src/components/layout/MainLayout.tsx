@@ -11,7 +11,7 @@ export const MainLayout: React.FC = () => {
   const { t } = useLanguage();
 
   return (
-    <div className="flex min-h-screen w-full bg-background text-foreground">
+    <div className="ambient-canvas flex min-h-screen w-full text-foreground">
       <Sidebar
         collapsed={collapsed}
         mobileOpen={mobileOpen}
@@ -25,17 +25,15 @@ export const MainLayout: React.FC = () => {
           onOpenMobileMenu={() => setMobileOpen(true)}
         />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-7">
-          <div
-            key={location.pathname}
-            className="mx-auto max-w-[1400px] animate-page-enter"
-          >
+        <main className="flex-1 p-3 sm:p-5 lg:p-6">
+          <div key={location.pathname} className="mx-auto max-w-[1440px] animate-page-in">
             <Outlet />
           </div>
         </main>
 
-        <footer className="border-t bg-card px-6 py-3 text-center text-xs text-muted-foreground no-print">
-          {t.app.name} • {t.app.demoNotice}
+        <footer className="mx-3 mb-3 sm:mx-5 lg:mx-6 rounded-2xl glass-panel px-6 py-3 text-center text-xs text-muted-foreground no-print">
+          <span className="font-semibold text-foreground">{t.app.name}</span> —{" "}
+          {t.app.tagline} • {t.app.demoNotice}
         </footer>
       </div>
     </div>

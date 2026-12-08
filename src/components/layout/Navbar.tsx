@@ -4,7 +4,6 @@ import * as Popover from "@radix-ui/react-popover";
 import {
   Bell,
   ChevronRight,
-  Home,
   Menu,
   Moon,
   PanelLeftClose,
@@ -19,6 +18,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { attendanceService } from "@/services/attendanceService";
 import { biometricService } from "@/services/biometricService";
 import { employeeService } from "@/services/employeeService";
+import { leaveService } from "@/services/leaveService";
 import { settingsService } from "@/services/settingsService";
 import { cn } from "@/utils/cn";
 import { getTodayISO } from "@/utils/dateFormatter";
@@ -67,6 +67,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       .slice(0, 6);
   }, [allEmployees, searchQuery]);
 
+  // Notifications summary
   const notifications = useMemo(() => {
     void syncTick;
     const todayAbsent = attendanceService
@@ -75,8 +76,16 @@ export const Navbar: React.FC<NavbarProps> = ({
     const disconnectedDevices = biometricService
       .getDevices()
       .filter((d) => d.status === "Disconnected" || d.status === "Error").length;
+    const pendingLeaves = leaveService.getPendingCount();
 
     const items: Array<{ id: string; text: string; to: string }> = [];
+    if (pendingLeaves > 0) {
+      items.push({
+        id: "leaves",
+        text: `${pendingLeaves} ${t.topbar.pendingLeaveAlert}`,
+        to: "/leaves",
+      });
+    }
     if (todayAbsent > 0) {
       items.push({
         id: "absent",
@@ -94,6 +103,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     return items;
   }, [t, syncTick]);
 
+  // Current Page Title & Breadcrumb
   const routeInfo = useMemo(() => {
     const p = location.pathname;
     if (p === "/") return { title: t.nav.overview, parent: null };
@@ -110,6 +120,10 @@ export const Navbar: React.FC<NavbarProps> = ({
       return { title: t.nav.attendance, parent: null };
     if (p.startsWith("/biometric"))
       return { title: t.nav.biometric, parent: null };
+    if (p.startsWith("/payroll"))
+      return { title: t.nav.payroll, parent: null };
+    if (p.startsWith("/leaves"))
+      return { title: t.nav.leaves, parent: null };
     if (p.startsWith("/reports"))
       return { title: t.nav.reports, parent: null };
     if (p.startsWith("/settings"))
@@ -118,13 +132,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, [location.pathname, t]);
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-[68px] flex-wrap items-center justify-between gap-3 border-b bg-card px-4 py-2.5 sm:px-6 no-print">
-      {/* Left: Menu + Home + Breadcrumb */}
-      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+    <header className="sticky top-0 z-30 mx-2 mt-2 sm:mx-4 sm:mt-3 lg:mx-6 lg:mt-3 flex min-h-[64px] items-center justify-between gap-3 rounded-2xl glass-panel px-4 py-2 sm:px-5 no-print">
+      {/* Left: Menu + Sidebar Toggle + Breadcrumb + Page Title */}
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
         <button
           type="button"
           onClick={onOpenMobileMenu}
-          className="flex h-10 w-10 items-center justify-center rounded-lg border bg-background text-foreground hover:bg-muted transition-colors lg:hidden"
+          className="flex h-10 w-10 items-center justify-center rounded-xl glass-button text-foreground lg:hidden"
           aria-label={t.topbar.openMenu}
         >
           <Menu className="h-5 w-5" />
@@ -133,25 +147,16 @@ export const Navbar: React.FC<NavbarProps> = ({
         <button
           type="button"
           onClick={onToggleCollapse}
-          className="hidden h-10 w-10 items-center justify-center rounded-lg border bg-background text-foreground hover:bg-muted transition-colors lg:flex"
+          className="hidden h-10 w-10 items-center justify-center rounded-xl glass-button text-foreground lg:flex"
           aria-label={t.topbar.collapseSidebar}
           title={t.topbar.collapseSidebar}
         >
           {collapsed ? (
-            <PanelLeftOpen className="h-4 w-4" />
+            <PanelLeftOpen className="h-5 w-5" />
           ) : (
-            <PanelLeftClose className="h-4 w-4" />
+            <PanelLeftClose className="h-5 w-5" />
           )}
         </button>
-
-        <Link
-          to="/"
-          className="flex h-10 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm font-medium text-foreground hover:bg-muted transition-colors"
-          title={t.app.home}
-        >
-          <Home className="h-4 w-4 text-primary" />
-          <span className="hidden sm:inline">{t.app.home}</span>
-        </Link>
 
         <div className="min-w-0 pl-1">
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -178,15 +183,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               </>
             )}
           </div>
-          <p className="truncate text-[15px] font-semibold text-foreground sm:text-base">
+          <p className="truncate text-base font-bold text-foreground sm:text-lg">
             {routeInfo.title}
           </p>
         </div>
       </div>
 
-      {/* Right: Search + Language + Theme + Notifications + Profile */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative hidden md:block w-60 xl:w-72">
+      {/* Right: Global Search + Language + Animated Theme Toggle + Notifications + Profile */}
+      <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+        {/* Global Employee Quick Search */}
+        <div className="relative hidden md:block w-52 lg:w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="text"
@@ -195,10 +201,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
             placeholder={t.topbar.searchGlobal}
-            className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+            className="h-10 w-full rounded-xl border border-white/60 dark:border-white/10 bg-white/60 dark:bg-white/5 pl-9 pr-3 text-sm backdrop-blur-md focus:outline-none focus:ring-2 focus:ring-ring transition-all"
           />
           {searchFocused && searchResults.length > 0 && (
-            <div className="absolute left-0 right-0 top-11 z-50 rounded-xl border bg-popover p-1.5 shadow-lg">
+            <div className="absolute left-0 right-0 top-12 z-50 rounded-2xl glass-panel p-1.5 shadow-2xl">
               {searchResults.map((emp) => (
                 <button
                   key={emp.id}
@@ -207,7 +213,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     navigate(`/employees/${emp.id}`);
                     setSearchQuery("");
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-muted transition-colors"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-blue-500/10 transition-colors"
                 >
                   <EmployeeAvatar
                     name={emp.fullName}
@@ -228,9 +234,9 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
         </div>
 
-        {/* Language Segmented Toggle */}
+        {/* Language Segmented Toggle: [ English | தமிழ் ] */}
         <div
-          className="inline-flex h-10 items-center rounded-lg border bg-muted/60 p-1"
+          className="inline-flex h-10 items-center rounded-xl border border-white/60 dark:border-white/10 bg-white/50 dark:bg-white/5 p-1 backdrop-blur-md"
           role="group"
           aria-label={t.topbar.language}
         >
@@ -238,9 +244,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             type="button"
             onClick={() => setLanguage("en")}
             className={cn(
-              "h-8 rounded-md px-2.5 text-sm font-semibold transition-all duration-150",
+              "h-8 rounded-lg px-3 text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer",
               language === "en"
-                ? "bg-primary text-primary-foreground shadow-2xs"
+                ? "bg-gradient-to-r from-blue-600 to-indigo-600 dark:from-blue-500 dark:to-violet-600 text-white shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -250,9 +256,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             type="button"
             onClick={() => setLanguage("ta")}
             className={cn(
-              "h-8 rounded-md px-2.5 text-sm font-semibold transition-all duration-150",
+              "h-8 rounded-lg px-3 text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer",
               language === "ta"
-                ? "bg-primary text-primary-foreground shadow-2xs"
+                ? "bg-gradient-to-r from-blue-600 to-indigo-600 dark:from-blue-500 dark:to-violet-600 text-white shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -260,41 +266,56 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         </div>
 
-        {/* Theme Toggle */}
+        {/* Animated Theme Toggle */}
         <button
           type="button"
           onClick={toggleTheme}
-          className="flex h-10 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm font-medium text-foreground hover:bg-muted transition-colors"
+          className="group relative flex h-10 w-[76px] items-center rounded-full border border-white/60 dark:border-white/15 bg-white/60 dark:bg-white/5 p-1 backdrop-blur-md transition-colors duration-300 cursor-pointer"
           aria-label={
             theme === "light" ? t.topbar.darkMode : t.topbar.lightMode
           }
           title={theme === "light" ? t.topbar.darkMode : t.topbar.lightMode}
         >
-          {theme === "light" ? (
-            <>
-              <Moon className="h-4 w-4 text-slate-700" />
-              <span className="hidden xl:inline">{t.topbar.darkMode}</span>
-            </>
-          ) : (
-            <>
-              <Sun className="h-4 w-4 text-amber-400" />
-              <span className="hidden xl:inline">{t.topbar.lightMode}</span>
-            </>
-          )}
+          <span
+            className={cn(
+              "flex h-8 w-8 items-center justify-center rounded-full shadow-md transition-all duration-300 ease-out",
+              theme === "light"
+                ? "translate-x-0 bg-gradient-to-br from-amber-400 to-orange-500 text-white rotate-0"
+                : "translate-x-9 bg-gradient-to-br from-indigo-500 to-violet-600 text-white rotate-[360deg]"
+            )}
+          >
+            {theme === "light" ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </span>
+          <span
+            className={cn(
+              "pointer-events-none absolute text-muted-foreground/60 transition-opacity duration-200",
+              theme === "light" ? "right-2.5 opacity-100" : "left-2.5 opacity-100"
+            )}
+          >
+            {theme === "light" ? (
+              <Moon className="h-3.5 w-3.5" />
+            ) : (
+              <Sun className="h-3.5 w-3.5" />
+            )}
+          </span>
         </button>
 
-        {/* Notifications */}
+        {/* Notifications Popover */}
         <Popover.Root>
           <Popover.Trigger asChild>
             <button
               type="button"
-              className="relative flex h-10 w-10 items-center justify-center rounded-lg border bg-background text-foreground hover:bg-muted transition-colors"
+              className="relative flex h-10 w-10 items-center justify-center rounded-xl glass-button text-foreground cursor-pointer"
               aria-label={t.topbar.notifications}
               title={t.topbar.notifications}
             >
               <Bell className="h-4 w-4" />
               {notifications.length > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-destructive px-1 text-[11px] font-bold text-destructive-foreground">
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gradient-to-r from-rose-500 to-red-600 px-1 text-[11px] font-bold text-white shadow-sm">
                   {notifications.length}
                 </span>
               )}
@@ -304,9 +325,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             <Popover.Content
               align="end"
               sideOffset={8}
-              className="z-50 w-80 rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+              className="z-50 w-80 rounded-2xl glass-panel p-4 text-popover-foreground shadow-2xl"
             >
-              <h4 className="mb-3 text-sm font-bold">
+              <h4 className="mb-3 text-base font-bold">
                 {t.topbar.notifications}
               </h4>
               {notifications.length === 0 ? (
@@ -319,7 +340,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <Link
                       key={item.id}
                       to={item.to}
-                      className="block rounded-lg border bg-background p-3 text-sm font-medium hover:bg-muted transition-colors"
+                      className="block rounded-xl border border-white/50 dark:border-white/10 bg-white/60 dark:bg-white/5 p-3 text-sm font-medium hover:bg-blue-500/10 transition-colors"
                     >
                       {item.text}
                     </Link>
@@ -330,19 +351,21 @@ export const Navbar: React.FC<NavbarProps> = ({
           </Popover.Portal>
         </Popover.Root>
 
-        {/* Admin Profile */}
+        {/* Admin Profile Link */}
         <Link
           to="/settings"
-          className="flex h-10 items-center gap-2 rounded-lg border bg-background px-2.5 hover:bg-muted transition-colors"
+          className="flex h-10 items-center gap-2 rounded-xl glass-button px-3"
           title={t.topbar.profile}
         >
-          <UserCircle2 className="h-5 w-5 text-primary shrink-0" />
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500/20 to-indigo-500/20 text-primary">
+            <UserCircle2 className="h-5 w-5" />
+          </div>
           <div className="hidden sm:block text-left leading-tight">
-            <p className="text-sm font-semibold text-foreground">
+            <p className="text-xs font-bold text-foreground">
               {settings.app.adminName}
             </p>
-            <p className="text-[11px] font-medium text-primary">
-              {t.app.adminOnlyBadge}
+            <p className="text-[11px] text-primary font-semibold">
+              {t.app.admin}
             </p>
           </div>
         </Link>

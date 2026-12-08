@@ -4,29 +4,29 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/utils/cn";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-[15px] font-medium transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-base font-medium transition-all duration-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
   {
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 hover:shadow-sm",
+          "bg-gradient-to-r from-blue-600 to-indigo-600 dark:from-blue-500 dark:to-violet-600 text-white shadow-md shadow-blue-600/20 dark:shadow-blue-500/25 hover:brightness-110 hover:shadow-lg hover:shadow-blue-600/30",
         destructive:
-          "bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 hover:shadow-sm",
+          "bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-md shadow-rose-600/20 hover:brightness-110",
         outline:
-          "border border-input bg-card text-foreground shadow-xs hover:bg-muted/70 hover:border-slate-300 dark:hover:border-slate-600",
+          "glass-button text-foreground hover:border-blue-300/80 dark:hover:border-blue-400/30",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        ghost: "hover:bg-muted hover:text-foreground",
+          "bg-secondary/80 backdrop-blur-sm text-secondary-foreground hover:bg-secondary",
+        ghost: "hover:bg-accent/70 hover:text-accent-foreground",
         success:
-          "bg-emerald-600 text-white shadow-xs hover:bg-emerald-700 hover:shadow-sm dark:bg-emerald-600 dark:hover:bg-emerald-500",
+          "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/20 hover:brightness-110",
         warning:
-          "bg-amber-600 text-white shadow-xs hover:bg-amber-700 hover:shadow-sm",
+          "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/20 hover:brightness-110",
       },
       size: {
-        default: "min-h-[42px] px-4 py-2",
-        sm: "min-h-[36px] rounded-lg px-3 py-1.5 text-sm",
-        lg: "min-h-[46px] rounded-lg px-5 py-2.5 text-[15px] font-semibold",
-        icon: "h-10 w-10",
+        default: "min-h-[44px] px-5 py-2.5",
+        sm: "min-h-[38px] rounded-lg px-3.5 py-1.5 text-sm",
+        lg: "min-h-[50px] rounded-xl px-6 py-3 text-base font-semibold",
+        icon: "h-11 w-11",
       },
     },
     defaultVariants: {

@@ -136,7 +136,7 @@ export const BiometricPage: React.FC = () => {
       />
 
       {/* Explicit Demo / Simulation Banner */}
-      <div className="flex items-start gap-3.5 rounded-xl border border-blue-200 bg-blue-50/90 p-4 text-blue-950 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-100">
+      <div className="flex items-start gap-3.5 rounded-2xl glass-panel border-blue-400/40 dark:border-blue-400/20 bg-blue-500/10 p-4 text-blue-950 dark:text-blue-100">
         <Info className="mt-0.5 h-6 w-6 shrink-0 text-blue-600 dark:text-blue-400" />
         <div>
           <p className="text-base font-bold">
@@ -170,7 +170,7 @@ export const BiometricPage: React.FC = () => {
                 <CardContent className="p-5 sm:p-6 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-center gap-3.5">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                         <Fingerprint className="h-6 w-6" />
                       </div>
                       <div>
