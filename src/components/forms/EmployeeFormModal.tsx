@@ -83,6 +83,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
     register,
     handleSubmit,
     reset,
+    trigger,
     watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
@@ -154,6 +155,13 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
     reader.readAsDataURL(file);
   };
 
+  useEffect(() => {
+    const errorFields = Object.keys(errors) as Array<keyof FormValues>;
+    if (open && errorFields.length > 0) {
+      void trigger(errorFields);
+    }
+  }, [t]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const onSubmit = (values: FormValues) => {
     try {
       let saved: Employee;
@@ -181,7 +189,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
     }
   };
 
-  const watchedName = watch("fullName") || "Employee";
+  const watchedName = watch("fullName") || t.employees.table.name;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

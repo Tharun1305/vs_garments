@@ -636,7 +636,7 @@ export const SettingsPage: React.FC = () => {
               </CardHeader>
               <CardContent className="space-y-5">
                 <div className="flex items-center justify-between rounded-xl border p-4">
-                  <span className="font-semibold">English / தமிழ்</span>
+                  <span className="font-semibold">{t.topbar.language}</span>
                   <div className="inline-flex rounded-xl border bg-muted p-1">
                     <button
                       type="button"

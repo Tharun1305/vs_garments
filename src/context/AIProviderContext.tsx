@@ -5,8 +5,10 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { useLanguage } from "@/hooks/useLanguage";
 import {
   aiClientService,
+  BackendAPIError,
   type AIProviderId,
   type AIProviderStatus,
   type AIProviderTestResult,
@@ -59,11 +61,23 @@ export const AIProviderContextProvider: React.FC<{
   const [providers, setProviders] = useState<AIProviderStatus[]>([]);
   const [usage, setUsage] = useState<AIUsageSummaryResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { language } = useLanguage();
+  const [errorState, setErrorState] = useState<{
+    messageEn: string;
+    messageTa?: string;
+  } | null>(null);
+
+  const error = useMemo(() => {
+    if (!errorState) return null;
+    if (language === "ta" && errorState.messageTa) {
+      return errorState.messageTa;
+    }
+    return errorState.messageEn;
+  }, [errorState, language]);
 
   const refresh = useCallback(async () => {
     setIsLoading(true);
-    setError(null);
+    setErrorState(null);
     const health = await aiClientService.checkHealth();
     setBackendOnline(health.online);
     if (health.cacheBackend) {
@@ -93,7 +107,15 @@ export const AIProviderContextProvider: React.FC<{
       setUsage(usageRes);
     } catch (err) {
       setSessionUser(aiClientService.getSessionUser());
-      setError(err instanceof Error ? err.message : "Failed to load AI settings");
+      if (err instanceof BackendAPIError) {
+        setErrorState({ messageEn: err.message, messageTa: err.errorTa });
+      } else {
+        setErrorState({
+          messageEn:
+            err instanceof Error ? err.message : "Failed to load AI settings",
+          messageTa: "AI அமைப்புகளை ஏற்ற முடியவில்லை",
+        });
+      }
     } finally {
       setIsLoading(false);
     }
