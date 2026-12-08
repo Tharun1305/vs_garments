@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Cpu,
   Database,
+  KeyRound,
   Languages,
   LogOut,
   Play,
@@ -18,6 +19,7 @@ import { PageHeader } from "@/components/common/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -47,6 +49,7 @@ export const AISettingsPage: React.FC = () => {
     usage,
     isLoading,
     refresh,
+    login,
     logout,
     toggleProvider,
     setModel,
@@ -62,6 +65,11 @@ export const AISettingsPage: React.FC = () => {
     detectLanguage,
     isTranslating,
   } = useTranslation();
+
+  // Optional backend session login form for live AI controls
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
 
   // Provider testing & ordering
   const [testingId, setTestingId] = useState<AIProviderId | null>(null);
@@ -98,6 +106,20 @@ export const AISettingsPage: React.FC = () => {
   }, [providers]);
 
   const isAdmin = sessionUser?.role === "admin";
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoggingIn(true);
+    try {
+      await login(username.trim(), password);
+      setPassword("");
+      showToast(t.ai.toast.signedIn, "success");
+    } catch {
+      showToast(t.ai.toast.loginFailed, "error");
+    } finally {
+      setLoggingIn(false);
+    }
+  };
 
   const handleToggleProvider = async (
     providerId: AIProviderId,
@@ -317,10 +339,10 @@ export const AISettingsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Auth Session Card */}
+        {/* Backend AI Admin Session Card */}
         <Card>
           <CardContent className="p-4">
-            {sessionUser && (
+            {sessionUser ? (
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs text-muted-foreground">
@@ -338,6 +360,36 @@ export const AISettingsPage: React.FC = () => {
                   {t.ai.signOut}
                 </Button>
               </div>
+            ) : (
+              <form onSubmit={handleLogin} className="space-y-2.5">
+                <div className="flex items-center gap-2 text-sm font-bold">
+                  <KeyRound className="h-4 w-4 text-primary" />
+                  <span>{t.ai.authTitle}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder={t.ai.username}
+                    required
+                  />
+                  <Input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={t.ai.password}
+                    required
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="w-full"
+                  disabled={loggingIn || !backendOnline}
+                >
+                  {t.ai.signIn}
+                </Button>
+              </form>
             )}
           </CardContent>
         </Card>

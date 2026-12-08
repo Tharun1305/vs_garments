@@ -5,7 +5,6 @@ import {
   Bell,
   ChevronRight,
   Home,
-  LogOut,
   Menu,
   Moon,
   PanelLeftClose,
@@ -15,7 +14,6 @@ import {
   UserCircle2,
 } from "lucide-react";
 import { EmployeeAvatar } from "@/components/common/EmployeeAvatar";
-import { useAIProvider } from "@/hooks/useAIProvider";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useTheme } from "@/hooks/useTheme";
 import { attendanceService } from "@/services/attendanceService";
@@ -38,7 +36,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const { language, setLanguage, t, translateDept } = useLanguage();
   const { theme, toggleTheme } = useTheme();
-  const { logout } = useAIProvider();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -335,7 +332,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </Popover.Portal>
         </Popover.Root>
 
-        {/* Admin Profile Link & Sign Out */}
+        {/* Admin Profile Link */}
         <Link
           to="/settings"
           className="flex h-11 items-center gap-2 rounded-xl border bg-background px-3 hover:bg-accent transition-colors"
@@ -351,16 +348,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             </p>
           </div>
         </Link>
-
-        <button
-          type="button"
-          onClick={logout}
-          className="flex h-11 items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/5 px-3 text-sm font-semibold text-destructive hover:bg-destructive/15 transition-colors"
-          title={t.auth.signOut}
-        >
-          <LogOut className="h-4 w-4 shrink-0" />
-          <span className="hidden xl:inline">{t.auth.signOut}</span>
-        </button>
       </div>
     </header>
   );
