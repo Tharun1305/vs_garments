@@ -1,0 +1,144 @@
+import {
+  generateInitialAttendance,
+  getInitialHolidays,
+} from "@/data/attendance";
+import { employeeService } from "@/services/employeeService";
+import { settingsService } from "@/services/settingsService";
+import { STORAGE_KEYS, storageService } from "@/services/storageService";
+import type {
+  AttendanceRecord,
+  AttendanceSource,
+  AttendanceStatus,
+  Holiday,
+} from "@/types";
+import {
+  calculateWorkingHours,
+  checkIsLate,
+  getTodayISO,
+} from "@/utils/dateFormatter";
+
+export const attendanceService = {
+  getAll(): AttendanceRecord[] {
+    return storageService.get<AttendanceRecord[]>(STORAGE_KEYS.ATTENDANCE, () =>
+      generateInitialAttendance(employeeService.getAll())
+    );
+  },
+
+  getByDate(date: string): AttendanceRecord[] {
+    return this.getAll().filter((rec) => rec.date === date);
+  },
+
+  getByEmployee(employeeId: string): AttendanceRecord[] {
+    return this.getAll()
+      .filter((rec) => rec.employeeId === employeeId)
+      .sort((a, b) => b.date.localeCompare(a.date));
+  },
+
+  upsertRecord(input: {
+    employeeId: string;
+    date: string;
+    status: AttendanceStatus;
+    checkIn?: string;
+    checkOut?: string;
+    source: AttendanceSource;
+    notes?: string;
+  }): AttendanceRecord {
+    const settings = settingsService.get();
+    const cleanCheckIn =
+      input.status === "Present" || input.status === "Half Day"
+        ? input.checkIn || "09:00"
+        : "";
+    const cleanCheckOut =
+      input.status === "Present" || input.status === "Half Day"
+        ? input.checkOut || (input.status === "Half Day" ? "13:30" : "18:00")
+        : "";
+
+    const { workingHours, overtimeHours } = calculateWorkingHours(
+      cleanCheckIn,
+      cleanCheckOut,
+      settings.attendance.standardDailyHours
+    );
+    const { isLate, lateMinutes } =
+      input.status === "Present" || input.status === "Half Day"
+        ? checkIsLate(cleanCheckIn, settings.attendance.lateCutoffTime)
+        : { isLate: false, lateMinutes: 0 };
+
+    const record: AttendanceRecord = {
+      id: `ATT-${input.date}-${input.employeeId}`,
+      employeeId: input.employeeId,
+      date: input.date,
+      checkIn: cleanCheckIn,
+      checkOut: cleanCheckOut,
+      workingHours,
+      overtimeHours,
+      status: input.status,
+      source: input.source,
+      isLate,
+      lateMinutes,
+      notes: input.notes || "",
+    };
+
+    const all = this.getAll();
+    const existingIndex = all.findIndex(
+      (r) => r.employeeId === input.employeeId && r.date === input.date
+    );
+
+    const next = [...all];
+    if (existingIndex >= 0) {
+      next[existingIndex] = record;
+    } else {
+      next.unshift(record);
+    }
+
+    storageService.set(STORAGE_KEYS.ATTENDANCE, next);
+    return record;
+  },
+
+  markRemainingPresent(date: string): number {
+    const employees = employeeService
+      .getAll()
+      .filter((e) => e.status === "Active");
+    const existing = new Set(
+      this.getByDate(date).map((record) => record.employeeId)
+    );
+    let count = 0;
+
+    for (const emp of employees) {
+      if (!existing.has(emp.id)) {
+        this.upsertRecord({
+          employeeId: emp.id,
+          date,
+          status: "Present",
+          checkIn: "09:00",
+          checkOut: "18:00",
+          source: "Manual",
+          notes: "Bulk marked present",
+        });
+        count += 1;
+      }
+    }
+    return count;
+  },
+
+  getHolidays(): Holiday[] {
+    return storageService.get<Holiday[]>(
+      STORAGE_KEYS.HOLIDAYS,
+      getInitialHolidays
+    );
+  },
+
+  getUpcomingHolidays(): Holiday[] {
+    const today = getTodayISO();
+    return this.getHolidays()
+      .filter((h) => h.date >= today)
+      .sort((a, b) => a.date.localeCompare(b.date));
+  },
+
+  reset(): AttendanceRecord[] {
+    const initial = generateInitialAttendance(employeeService.getAll());
+    storageService.set(STORAGE_KEYS.ATTENDANCE, initial);
+    storageService.set(STORAGE_KEYS.HOLIDAYS, getInitialHolidays());
+    return initial;
+  },
+};
+

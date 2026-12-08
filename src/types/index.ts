@@ -1,0 +1,213 @@
+export type Language = "en" | "ta";
+export type Theme = "light" | "dark";
+
+export type EmployeeStatus = "Active" | "Inactive";
+
+export interface LeaveBalance {
+  casual: number;
+  sick: number;
+  earned: number;
+}
+
+export interface Employee {
+  id: string;
+  rNo?: number;
+  fullName: string;
+  photo?: string;
+  phone: string;
+  address: string;
+  department: string;
+  designation: string;
+  joiningDate: string; // YYYY-MM-DD
+  biometricId: string;
+  monthlySalary: number;
+  status: EmployeeStatus;
+  shift?: string;
+  leaveBalance: LeaveBalance;
+}
+
+export type AttendanceStatus =
+  | "Present"
+  | "Absent"
+  | "Half Day"
+  | "Paid Leave"
+  | "Unpaid Leave";
+
+export type AttendanceSource = "Biometric" | "Manual";
+
+export interface AttendanceRecord {
+  id: string;
+  employeeId: string;
+  date: string; // YYYY-MM-DD
+  checkIn: string; // HH:mm or ""
+  checkOut: string; // HH:mm or ""
+  workingHours: number;
+  overtimeHours: number;
+  status: AttendanceStatus;
+  source: AttendanceSource;
+  isLate?: boolean;
+  lateMinutes?: number;
+  notes?: string;
+}
+
+export type BiometricDeviceStatus =
+  | "Connected"
+  | "Disconnected"
+  | "Syncing"
+  | "Error";
+
+export interface BiometricDevice {
+  id: string;
+  deviceId: string;
+  name: string;
+  model: string;
+  ipAddress: string;
+  location: string;
+  status: BiometricDeviceStatus;
+  lastSync: string; // ISO string
+  totalPunchRecords: number;
+}
+
+export interface BiometricPunchLog {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  biometricId: string;
+  employeeId: string;
+  employeeName: string;
+  punchTime: string; // YYYY-MM-DD HH:mm:ss
+  punchType: "IN" | "OUT";
+  verifyMode: "Fingerprint" | "Face" | "Card";
+}
+
+export type PayrollStatus = "Draft" | "Approved";
+
+export interface PayrollRecord {
+  id: string;
+  month: number; // 1-12
+  year: number;
+  employeeId: string;
+  employeeName: string;
+  department: string;
+  designation: string;
+  monthlySalary: number;
+  basicSalary: number;
+  workingDays: number;
+  presentDays: number;
+  halfDays: number;
+  paidLeaveDays: number;
+  unpaidLeaveDays: number;
+  absentDays: number;
+  overtimeHours: number;
+  overtimeAmount: number;
+  bonus: number;
+  advanceSalary: number;
+  deductions: number;
+  absentDeduction: number;
+  grossEarned: number;
+  netSalary: number;
+  status: PayrollStatus;
+  approvedAt?: string;
+}
+
+export interface PayrollRun {
+  id: string;
+  month: number;
+  year: number;
+  generatedAt: string;
+  status: PayrollStatus;
+  approvedAt?: string;
+  approvedBy?: string;
+  totalEmployees: number;
+  totalNetSalary: number;
+  records: PayrollRecord[];
+}
+
+export type LeaveType =
+  | "Casual Leave"
+  | "Sick Leave"
+  | "Earned Leave"
+  | "Emergency Leave"
+  | "Unpaid Leave";
+
+export type LeaveStatus = "Pending" | "Approved" | "Rejected";
+
+export interface LeaveRequest {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  department: string;
+  leaveType: LeaveType;
+  fromDate: string; // YYYY-MM-DD
+  toDate: string; // YYYY-MM-DD
+  days: number;
+  reason: string;
+  status: LeaveStatus;
+  appliedAt: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+}
+
+export interface Holiday {
+  id: string;
+  name: string;
+  nameTa: string;
+  date: string; // YYYY-MM-DD
+  type: "Public" | "Company";
+}
+
+export interface ShiftConfig {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface AppSettings {
+  company: {
+    name: string;
+    nameTa: string;
+    logo: string;
+    address: string;
+    phone: string;
+  };
+  employee: {
+    departments: string[];
+    designations: string[];
+  };
+  working: {
+    startTime: string;
+    endTime: string;
+    workingDaysPerMonth: number;
+    weeklyHolidays: string[];
+    shifts: ShiftConfig[];
+  };
+  attendance: {
+    graceMinutes: number;
+    lateCutoffTime: string;
+    halfDayHours: number;
+    minOvertimeMinutes: number;
+    standardDailyHours: number;
+  };
+  salary: {
+    basicSalaryPercent: number;
+    overtimeMultiplier: number;
+    defaultBonus: number;
+    pfPercent: number;
+    esiPercent: number;
+  };
+  app: {
+    adminName: string;
+    adminRole: string;
+    adminEmail: string;
+    adminPhone: string;
+  };
+}
+
+export interface ToastMessage {
+  id: string;
+  title: string;
+  description?: string;
+  variant: "success" | "error" | "info" | "warning";
+}
+
