@@ -5,7 +5,6 @@ import {
   Briefcase,
   Calendar,
   Fingerprint,
-  IndianRupee,
   MapPin,
   Pencil,
   Phone,
@@ -34,16 +33,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLanguage } from "@/hooks/useLanguage";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
-import { payrollService } from "@/services/payrollService";
-import {
-  formatCurrencyINR,
-  formatDateDDMMYYYY,
-  getMonthName,
-} from "@/utils/dateFormatter";
+import { formatCurrencyINR, formatDateDDMMYYYY } from "@/utils/dateFormatter";
 
 export const EmployeeProfilePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const { language, t, translateDept, translateDesignation } = useLanguage();
+  const { t, translateDept, translateDesignation } = useLanguage();
   const [refreshTick, setRefreshTick] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
 
@@ -53,8 +47,7 @@ export const EmployeeProfilePage: React.FC = () => {
     const employee = employeeService.getById(id);
     if (!employee) return null;
     const attendanceHistory = attendanceService.getByEmployee(employee.id);
-    const salaryHistory = payrollService.getEmployeeSalaryHistory(employee.id);
-    return { employee, attendanceHistory, salaryHistory };
+    return { employee, attendanceHistory };
   }, [id, refreshTick]);
 
   if (!profileData) {
@@ -71,7 +64,7 @@ export const EmployeeProfilePage: React.FC = () => {
     );
   }
 
-  const { employee, attendanceHistory, salaryHistory } = profileData;
+  const { employee, attendanceHistory } = profileData;
 
   const presentCount = attendanceHistory.filter(
     (a) => a.status === "Present"
@@ -82,13 +75,9 @@ export const EmployeeProfilePage: React.FC = () => {
   const absentCount = attendanceHistory.filter(
     (a) => a.status === "Absent"
   ).length;
-  const leaveCount = attendanceHistory.filter(
-    (a) => a.status === "Paid Leave" || a.status === "Unpaid Leave"
-  ).length;
 
   return (
     <div className="space-y-6">
-      {/* Back + Edit */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="outline" asChild>
           <Link to="/employees">
@@ -149,7 +138,7 @@ export const EmployeeProfilePage: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* Tabs: Personal, Job, Attendance History, Salary History */}
+      {/* Tabs: Personal, Job, Attendance History */}
       <Tabs defaultValue="personal">
         <TabsList className="w-full justify-start">
           <TabsTrigger value="personal">
@@ -164,81 +153,43 @@ export const EmployeeProfilePage: React.FC = () => {
             <Calendar className="h-4 w-4" />
             {t.employees.profile.attendanceHistory}
           </TabsTrigger>
-          <TabsTrigger value="salary">
-            <IndianRupee className="h-4 w-4" />
-            {t.employees.profile.salaryHistory}
-          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="personal">
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>{t.employees.profile.personalDetails}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex justify-between border-b pb-3">
-                  <span className="text-muted-foreground">
-                    {t.employees.table.employeeId}
-                  </span>
-                  <span className="font-semibold">{employee.id}</span>
-                </div>
-                <div className="flex justify-between border-b pb-3">
-                  <span className="text-muted-foreground">
-                    {t.employees.profile.phone}
-                  </span>
-                  <span className="font-semibold">{employee.phone}</span>
-                </div>
-                <div className="flex justify-between border-b pb-3">
-                  <span className="text-muted-foreground">
-                    {t.employees.profile.biometricId}
-                  </span>
-                  <span className="font-semibold">{employee.biometricId}</span>
-                </div>
-                <div className="flex items-start justify-between gap-4">
-                  <span className="inline-flex items-center gap-1.5 text-muted-foreground shrink-0">
-                    <MapPin className="h-4 w-4" />
-                    {t.employees.profile.address}
-                  </span>
-                  <span className="text-right font-medium">
-                    {employee.address}
-                  </span>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>{t.employees.profile.leaveBalances}</CardTitle>
-              </CardHeader>
-              <CardContent className="grid grid-cols-3 gap-3">
-                <div className="rounded-2xl border bg-blue-50/70 p-4 text-center dark:bg-blue-950/30">
-                  <p className="text-sm font-medium text-muted-foreground">
-                    {t.employees.profile.casualLeave}
-                  </p>
-                  <p className="mt-1 text-2xl font-bold text-blue-700 dark:text-blue-300">
-                    {employee.leaveBalance.casual}
-                  </p>
-                </div>
-                <div className="rounded-2xl border bg-emerald-50/70 p-4 text-center dark:bg-emerald-950/30">
-                  <p className="text-sm font-medium text-muted-foreground">
-                    {t.employees.profile.sickLeave}
-                  </p>
-                  <p className="mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-300">
-                    {employee.leaveBalance.sick}
-                  </p>
-                </div>
-                <div className="rounded-2xl border bg-indigo-50/70 p-4 text-center dark:bg-indigo-950/30">
-                  <p className="text-sm font-medium text-muted-foreground">
-                    {t.employees.profile.earnedLeave}
-                  </p>
-                  <p className="mt-1 text-2xl font-bold text-indigo-700 dark:text-indigo-300">
-                    {employee.leaveBalance.earned}
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>{t.employees.profile.personalDetails}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex justify-between border-b pb-3">
+                <span className="text-muted-foreground">
+                  {t.employees.table.employeeId}
+                </span>
+                <span className="font-semibold">{employee.id}</span>
+              </div>
+              <div className="flex justify-between border-b pb-3">
+                <span className="text-muted-foreground">
+                  {t.employees.profile.phone}
+                </span>
+                <span className="font-semibold">{employee.phone}</span>
+              </div>
+              <div className="flex justify-between border-b pb-3">
+                <span className="text-muted-foreground">
+                  {t.employees.profile.biometricId}
+                </span>
+                <span className="font-semibold">{employee.biometricId}</span>
+              </div>
+              <div className="flex items-start justify-between gap-4">
+                <span className="inline-flex items-center gap-1.5 text-muted-foreground shrink-0">
+                  <MapPin className="h-4 w-4" />
+                  {t.employees.profile.address}
+                </span>
+                <span className="text-right font-medium">
+                  {employee.address}
+                </span>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="job">
@@ -289,7 +240,7 @@ export const EmployeeProfilePage: React.FC = () => {
               <CardTitle>{t.employees.profile.attendanceHistory}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-3 gap-3">
                 <div className="rounded-xl bg-emerald-50 p-3 text-center dark:bg-emerald-950/30">
                   <p className="text-xs font-medium text-muted-foreground">
                     {t.attendance.summary.present}
@@ -314,20 +265,10 @@ export const EmployeeProfilePage: React.FC = () => {
                     {absentCount}
                   </p>
                 </div>
-                <div className="rounded-xl bg-blue-50 p-3 text-center dark:bg-blue-950/30">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    {t.dashboard.onLeave}
-                  </p>
-                  <p className="text-xl font-bold text-blue-700 dark:text-blue-300">
-                    {leaveCount}
-                  </p>
-                </div>
               </div>
 
               {attendanceHistory.length === 0 ? (
-                <EmptyState
-                  title={t.employees.profile.noAttendanceHistory}
-                />
+                <EmptyState title={t.employees.profile.noAttendanceHistory} />
               ) : (
                 <Table>
                   <TableHeader>
@@ -369,72 +310,6 @@ export const EmployeeProfilePage: React.FC = () => {
             </CardContent>
           </Card>
         </TabsContent>
-
-        <TabsContent value="salary">
-          <Card>
-            <CardHeader>
-              <CardTitle>{t.employees.profile.salaryHistory}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {salaryHistory.length === 0 ? (
-                <EmptyState title={t.employees.profile.noSalaryHistory} />
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t.payroll.history.monthYear}</TableHead>
-                      <TableHead>{t.payroll.table.monthlySalary}</TableHead>
-                      <TableHead>{t.payroll.table.presentDays}</TableHead>
-                      <TableHead>{t.payroll.table.overtime}</TableHead>
-                      <TableHead>{t.payroll.table.deductions}</TableHead>
-                      <TableHead>{t.payroll.table.netSalary}</TableHead>
-                      <TableHead>{t.employees.table.status}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {salaryHistory.map((pay) => (
-                      <TableRow key={pay.id}>
-                        <TableCell className="font-semibold">
-                          {getMonthName(pay.month, language)} {pay.year}
-                        </TableCell>
-                        <TableCell>
-                          {formatCurrencyINR(pay.monthlySalary)}
-                        </TableCell>
-                        <TableCell>
-                          {pay.presentDays} / {pay.workingDays}
-                        </TableCell>
-                        <TableCell>
-                          {formatCurrencyINR(pay.overtimeAmount)}
-                        </TableCell>
-                        <TableCell>
-                          {formatCurrencyINR(
-                            pay.deductions +
-                              pay.advanceSalary +
-                              pay.absentDeduction
-                          )}
-                        </TableCell>
-                        <TableCell className="font-bold text-primary">
-                          {formatCurrencyINR(pay.netSalary)}
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              pay.status === "Approved" ? "success" : "warning"
-                            }
-                          >
-                            {pay.status === "Approved"
-                              ? t.payroll.approvedBadge
-                              : t.payroll.draftBadge}
-                          </Badge>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
       </Tabs>
 
       <EmployeeFormModal
@@ -446,4 +321,3 @@ export const EmployeeProfilePage: React.FC = () => {
     </div>
   );
 };
-

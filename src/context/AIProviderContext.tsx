@@ -18,6 +18,7 @@ export interface AIProviderContextValue {
   backendOnline: boolean;
   cacheBackend: "postgresql" | "local-file-fallback" | "unknown";
   sessionUser: BackendSessionUser | null;
+  authChecking: boolean;
   defaultProvider: AIProviderId;
   providers: AIProviderStatus[];
   usage: AIUsageSummaryResponse | null;
@@ -50,6 +51,9 @@ export const AIProviderContextProvider: React.FC<{
   const [sessionUser, setSessionUser] = useState<BackendSessionUser | null>(
     () => aiClientService.getSessionUser()
   );
+  const [authChecking, setAuthChecking] = useState<boolean>(() =>
+    Boolean(aiClientService.getSessionUser())
+  );
   const [defaultProvider, setDefaultProvider] =
     useState<AIProviderId>("openai");
   const [providers, setProviders] = useState<AIProviderStatus[]>([]);
@@ -66,8 +70,12 @@ export const AIProviderContextProvider: React.FC<{
       setCacheBackend(health.cacheBackend);
     }
 
-    const user = aiClientService.getSessionUser();
+    let user = aiClientService.getSessionUser();
+    if (health.online && user) {
+      user = await aiClientService.verifySession();
+    }
     setSessionUser(user);
+    setAuthChecking(false);
 
     if (!health.online || !user) {
       setIsLoading(false);
@@ -162,6 +170,7 @@ export const AIProviderContextProvider: React.FC<{
       backendOnline,
       cacheBackend,
       sessionUser,
+      authChecking,
       defaultProvider,
       providers,
       usage,
@@ -180,6 +189,7 @@ export const AIProviderContextProvider: React.FC<{
       backendOnline,
       cacheBackend,
       sessionUser,
+      authChecking,
       defaultProvider,
       providers,
       usage,

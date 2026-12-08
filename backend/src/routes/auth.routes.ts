@@ -6,7 +6,6 @@ import {
   requireAuth,
   signSessionToken,
   type AuthenticatedRequest,
-  type UserRole,
 } from "../middleware/auth.js";
 import { authRateLimiter } from "../middleware/rateLimiter.js";
 
@@ -27,34 +26,25 @@ function safeCompare(a: string, b: string): boolean {
 authRouter.post("/login", authRateLimiter, (req, res, next) => {
   try {
     const { username, password } = LoginSchema.parse(req.body);
-    let matchedRole: UserRole | null = null;
 
-    if (
+    const isAdmin =
       safeCompare(username, env.adminUsername) &&
-      safeCompare(password, env.adminPassword)
-    ) {
-      matchedRole = "admin";
-    } else if (
-      safeCompare(username, env.hrStaffUsername) &&
-      safeCompare(password, env.hrStaffPassword)
-    ) {
-      matchedRole = "hr_staff";
-    }
+      safeCompare(password, env.adminPassword);
 
-    if (!matchedRole) {
+    if (!isAdmin) {
       res.status(401).json({
-        error: "Invalid username or password",
-        errorTa: "தவறான பயனர் பெயர் அல்லது கடவுச்சொல்.",
+        error: "Invalid admin username or password",
+        errorTa: "தவறான நிர்வாகி பயனர் பெயர் அல்லது கடவுச்சொல்.",
       });
       return;
     }
 
-    const token = signSessionToken({ username, role: matchedRole });
+    const token = signSessionToken({ username, role: "admin" });
     res.json({
       token,
       user: {
         username,
-        role: matchedRole,
+        role: "admin",
       },
       expiresIn: "8h",
     });

@@ -68,8 +68,9 @@ const UpdatePrioritySchema = z.object({
   priorityOrder: z.array(ProviderIdSchema).min(3).max(3),
 });
 
-// All AI endpoints require authenticated session + rate limiting
+// All AI endpoints require authenticated Admin session + rate limiting
 aiRouter.use(requireAuth);
+aiRouter.use(requireRole(["admin"]));
 aiRouter.use(aiRateLimiter);
 
 aiRouter.post("/translate", async (req, res, next) => {

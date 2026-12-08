@@ -114,7 +114,7 @@ export interface ExplainResult {
 
 export interface BackendSessionUser {
   username: string;
-  role: "admin" | "hr_staff";
+  role: "admin";
 }
 
 const TOKEN_STORAGE_KEY = "vsg_hrms_backend_jwt";
@@ -255,6 +255,29 @@ export const aiClientService = {
   logout(): void {
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     sessionStorage.removeItem(USER_STORAGE_KEY);
+  },
+
+  async verifySession(): Promise<BackendSessionUser | null> {
+    const token = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!token) return null;
+    try {
+      const res = await backendFetch<{ user: BackendSessionUser }>("/auth/me", {
+        method: "GET",
+      });
+      if (res.user?.role !== "admin") {
+        this.logout();
+        return null;
+      }
+      sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(res.user));
+      return res.user;
+    } catch (err) {
+      if (err instanceof BackendAPIError && err.status === 401) {
+        this.logout();
+        return null;
+      }
+      // Keep local token only if network offline? Wait: require valid backend check when online
+      return this.getSessionUser();
+    }
   },
 
   async checkHealth(): Promise<{

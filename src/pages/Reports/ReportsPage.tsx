@@ -22,18 +22,14 @@ import {
 import { useLanguage } from "@/hooks/useLanguage";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
-import { payrollService } from "@/services/payrollService";
 import { settingsService } from "@/services/settingsService";
 import { cn } from "@/utils/cn";
 import { exportToCSV } from "@/utils/csvExporter";
 import {
-  formatCurrencyINR,
   formatDateDDMMYYYY,
-  getMonthName,
   getMonthOptions,
   getTodayISO,
 } from "@/utils/dateFormatter";
-import { calculateEmployeePayroll } from "@/utils/salaryCalculator";
 
 type ReportType =
   | "dailyAttendance"
@@ -41,9 +37,7 @@ type ReportType =
   | "employeeAttendance"
   | "absentEmployees"
   | "lateArrivals"
-  | "overtime"
-  | "monthlyPayroll"
-  | "salaryHistory";
+  | "overtime";
 
 export const ReportsPage: React.FC = () => {
   const { language, t, translateDept } = useLanguage();
@@ -62,7 +56,6 @@ export const ReportsPage: React.FC = () => {
 
   const employees = employeeService.getAll();
   const allAttendance = attendanceService.getAll();
-  const payrollRuns = payrollService.getAllRuns();
 
   const empMap = useMemo(
     () => new Map(employees.map((e) => [e.id, e])),
@@ -76,13 +69,10 @@ export const ReportsPage: React.FC = () => {
     { id: "absentEmployees", label: t.reports.types.absentEmployees },
     { id: "lateArrivals", label: t.reports.types.lateArrivals },
     { id: "overtime", label: t.reports.types.overtime },
-    { id: "monthlyPayroll", label: t.reports.types.monthlyPayroll },
-    { id: "salaryHistory", label: t.reports.types.salaryHistory },
   ];
 
   const monthPrefix = `${yearFilter}-${String(monthFilter).padStart(2, "0")}`;
 
-  // Filtered Attendance Datasets
   const attendanceFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allAttendance.filter((rec) => {
@@ -129,7 +119,6 @@ export const ReportsPage: React.FC = () => {
     monthPrefix,
   ]);
 
-  // Monthly Attendance Aggregate per employee
   const monthlySummaryRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return employees
@@ -150,72 +139,12 @@ export const ReportsPage: React.FC = () => {
           present: recs.filter((r) => r.status === "Present").length,
           halfDay: recs.filter((r) => r.status === "Half Day").length,
           absent: recs.filter((r) => r.status === "Absent").length,
-          leave: recs.filter(
-            (r) => r.status === "Paid Leave" || r.status === "Unpaid Leave"
-          ).length,
-          overtime: Math.round(
-            recs.reduce((s, r) => s + r.overtimeHours, 0) * 10
-          ) / 10,
+          overtime:
+            Math.round(recs.reduce((s, r) => s + r.overtimeHours, 0) * 10) /
+            10,
         };
       });
   }, [employees, deptFilter, search, allAttendance, monthPrefix]);
-
-  // Monthly Payroll Dataset
-  const monthlyPayrollRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const run = payrollRuns.find(
-      (r) => r.month === monthFilter && r.year === yearFilter
-    );
-    const baseRecords = run
-      ? run.records
-      : employees
-          .filter((e) => e.status === "Active")
-          .map((emp) =>
-            calculateEmployeePayroll({
-              employee: emp,
-              month: monthFilter,
-              year: yearFilter,
-              attendanceRecords: allAttendance,
-              settings,
-            })
-          );
-
-    return baseRecords.filter((rec) => {
-      if (deptFilter !== "ALL" && rec.department !== deptFilter) return false;
-      if (!q) return true;
-      return (
-        rec.employeeName.toLowerCase().includes(q) ||
-        rec.employeeId.toLowerCase().includes(q)
-      );
-    });
-  }, [
-    payrollRuns,
-    monthFilter,
-    yearFilter,
-    employees,
-    allAttendance,
-    settings,
-    deptFilter,
-    search,
-  ]);
-
-  // Salary History Dataset
-  const salaryHistoryRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return payrollRuns
-      .filter((r) => r.status === "Approved")
-      .flatMap((r) => r.records)
-      .filter((rec) => {
-        if (deptFilter !== "ALL" && rec.department !== deptFilter) return false;
-        if (employeeFilter !== "ALL" && rec.employeeId !== employeeFilter)
-          return false;
-        if (!q) return true;
-        return (
-          rec.employeeName.toLowerCase().includes(q) ||
-          rec.employeeId.toLowerCase().includes(q)
-        );
-      });
-  }, [payrollRuns, deptFilter, employeeFilter, search]);
 
   const handleExportCSV = () => {
     if (reportType === "monthlyAttendance") {
@@ -228,7 +157,6 @@ export const ReportsPage: React.FC = () => {
           t.attendance.summary.present,
           t.attendance.summary.halfDay,
           t.attendance.summary.absent,
-          t.dashboard.onLeave,
           t.attendance.table.overtime,
         ],
         monthlySummaryRows.map((row) => [
@@ -238,39 +166,7 @@ export const ReportsPage: React.FC = () => {
           row.present,
           row.halfDay,
           row.absent,
-          row.leave,
           row.overtime,
-        ])
-      );
-      return;
-    }
-
-    if (reportType === "monthlyPayroll" || reportType === "salaryHistory") {
-      const rows =
-        reportType === "monthlyPayroll" ? monthlyPayrollRows : salaryHistoryRows;
-      exportToCSV(
-        `${reportType}-${monthPrefix}`,
-        [
-          t.payroll.table.employeeId,
-          t.payroll.table.employeeName,
-          t.employees.table.department,
-          t.payroll.history.monthYear,
-          t.payroll.table.monthlySalary,
-          t.payroll.table.presentDays,
-          t.payroll.table.overtime,
-          t.payroll.table.deductions,
-          t.payroll.table.netSalary,
-        ],
-        rows.map((r) => [
-          r.employeeId,
-          r.employeeName,
-          r.department,
-          `${getMonthName(r.month, language)} ${r.year}`,
-          r.monthlySalary,
-          r.presentDays,
-          r.overtimeAmount,
-          r.deductions + r.advanceSalary + r.absentDeduction,
-          r.netSalary,
         ])
       );
       return;
@@ -309,15 +205,16 @@ export const ReportsPage: React.FC = () => {
   };
 
   const monthOptions = getMonthOptions(language);
-  const yearOptions = [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1];
+  const yearOptions = [
+    now.getFullYear() - 1,
+    now.getFullYear(),
+    now.getFullYear() + 1,
+  ];
 
   const isDateMode =
     reportType === "dailyAttendance" ||
     reportType === "absentEmployees" ||
     reportType === "lateArrivals";
-
-  const isPayrollMode =
-    reportType === "monthlyPayroll" || reportType === "salaryHistory";
 
   return (
     <div className="space-y-6">
@@ -338,12 +235,9 @@ export const ReportsPage: React.FC = () => {
         }
       />
 
-      {/* Print Header */}
       <div className="hidden print-only border-b pb-3 mb-4">
         <h2 className="text-xl font-bold">
-          {language === "ta"
-            ? settings.company.nameTa
-            : settings.company.name}
+          {language === "ta" ? settings.company.nameTa : settings.company.name}
         </h2>
         <p className="text-sm">
           {reportTabs.find((x) => x.id === reportType)?.label} •{" "}
@@ -351,7 +245,6 @@ export const ReportsPage: React.FC = () => {
         </p>
       </div>
 
-      {/* Report Type Selector Pills */}
       <Card className="no-print">
         <CardContent className="p-4 space-y-4">
           <p className="text-sm font-semibold text-muted-foreground">
@@ -375,7 +268,6 @@ export const ReportsPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Filters */}
           <div className="grid grid-cols-1 gap-3 pt-2 border-t md:grid-cols-12">
             {isDateMode ? (
               <div className="md:col-span-3">
@@ -387,34 +279,32 @@ export const ReportsPage: React.FC = () => {
                 />
               </div>
             ) : (
-              reportType !== "salaryHistory" && (
-                <>
-                  <div className="md:col-span-2">
-                    <Select
-                      value={monthFilter}
-                      onChange={(e) => setMonthFilter(Number(e.target.value))}
-                    >
-                      {monthOptions.map((m) => (
-                        <option key={m.value} value={m.value}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                  <div className="md:col-span-2">
-                    <Select
-                      value={yearFilter}
-                      onChange={(e) => setYearFilter(Number(e.target.value))}
-                    >
-                      {yearOptions.map((y) => (
-                        <option key={y} value={y}>
-                          {y}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                </>
-              )
+              <>
+                <div className="md:col-span-2">
+                  <Select
+                    value={monthFilter}
+                    onChange={(e) => setMonthFilter(Number(e.target.value))}
+                  >
+                    {monthOptions.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="md:col-span-2">
+                  <Select
+                    value={yearFilter}
+                    onChange={(e) => setYearFilter(Number(e.target.value))}
+                  >
+                    {yearOptions.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              </>
             )}
 
             <div className="md:col-span-3">
@@ -431,8 +321,7 @@ export const ReportsPage: React.FC = () => {
               </Select>
             </div>
 
-            {(reportType === "employeeAttendance" ||
-              reportType === "salaryHistory") && (
+            {reportType === "employeeAttendance" && (
               <div className="md:col-span-3">
                 <Select
                   value={employeeFilter}
@@ -461,7 +350,6 @@ export const ReportsPage: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* Report Data Tables */}
       {reportType === "monthlyAttendance" ? (
         monthlySummaryRows.length === 0 ? (
           <EmptyState icon={FileBarChart} title={t.reports.noRecords} />
@@ -476,7 +364,6 @@ export const ReportsPage: React.FC = () => {
                   <TableHead>{t.attendance.summary.present}</TableHead>
                   <TableHead>{t.attendance.summary.halfDay}</TableHead>
                   <TableHead>{t.attendance.summary.absent}</TableHead>
-                  <TableHead>{t.dashboard.onLeave}</TableHead>
                   <TableHead>{t.attendance.table.overtime}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -499,7 +386,6 @@ export const ReportsPage: React.FC = () => {
                     <TableCell className="font-bold text-red-600 dark:text-red-400">
                       {row.absent}
                     </TableCell>
-                    <TableCell>{row.leave}</TableCell>
                     <TableCell>
                       {row.overtime} {t.app.hrs}
                     </TableCell>
@@ -509,96 +395,6 @@ export const ReportsPage: React.FC = () => {
             </Table>
           </Card>
         )
-      ) : isPayrollMode ? (
-        (() => {
-          const rows =
-            reportType === "monthlyPayroll"
-              ? monthlyPayrollRows
-              : salaryHistoryRows;
-          if (rows.length === 0) {
-            return (
-              <EmptyState icon={FileBarChart} title={t.reports.noRecords} />
-            );
-          }
-          const totalNet = rows.reduce((s, r) => s + r.netSalary, 0);
-          return (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Card>
-                  <CardContent className="p-4">
-                    <p className="text-xs text-muted-foreground">
-                      {t.reports.summary.totalRecords}
-                    </p>
-                    <p className="text-2xl font-bold">{rows.length}</p>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardContent className="p-4">
-                    <p className="text-xs text-muted-foreground">
-                      {t.reports.summary.totalSalary}
-                    </p>
-                    <p className="text-2xl font-extrabold text-primary">
-                      {formatCurrencyINR(totalNet)}
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-              <Card className="overflow-hidden print-card">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t.payroll.table.employeeId}</TableHead>
-                      <TableHead>{t.payroll.table.employeeName}</TableHead>
-                      <TableHead>{t.payroll.history.monthYear}</TableHead>
-                      <TableHead>{t.payroll.table.monthlySalary}</TableHead>
-                      <TableHead>{t.payroll.table.presentDays}</TableHead>
-                      <TableHead>{t.payroll.table.overtime}</TableHead>
-                      <TableHead>{t.payroll.table.deductions}</TableHead>
-                      <TableHead>{t.payroll.table.netSalary}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rows.map((rec) => (
-                      <TableRow key={`${rec.id}-${rec.month}-${rec.year}`}>
-                        <TableCell className="font-bold text-primary">
-                          {rec.employeeId}
-                        </TableCell>
-                        <TableCell>
-                          <p className="font-semibold">{rec.employeeName}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {translateDept(rec.department)}
-                          </p>
-                        </TableCell>
-                        <TableCell>
-                          {getMonthName(rec.month, language)} {rec.year}
-                        </TableCell>
-                        <TableCell>
-                          {formatCurrencyINR(rec.monthlySalary)}
-                        </TableCell>
-                        <TableCell>
-                          {rec.presentDays} / {rec.workingDays}
-                        </TableCell>
-                        <TableCell>
-                          {formatCurrencyINR(rec.overtimeAmount)}
-                        </TableCell>
-                        <TableCell>
-                          {formatCurrencyINR(
-                            rec.deductions +
-                              rec.advanceSalary +
-                              rec.absentDeduction
-                          )}
-                        </TableCell>
-                        <TableCell className="font-bold text-primary">
-                          {formatCurrencyINR(rec.netSalary)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </Card>
-            </div>
-          );
-        })()
       ) : attendanceFiltered.length === 0 ? (
         <EmptyState icon={FileBarChart} title={t.reports.noRecords} />
       ) : (
@@ -713,4 +509,3 @@ export const ReportsPage: React.FC = () => {
     </div>
   );
 };
-

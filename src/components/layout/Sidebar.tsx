@@ -3,12 +3,11 @@ import { NavLink } from "react-router-dom";
 import {
   BarChart3,
   CalendarCheck2,
-  CalendarOff,
   Fingerprint,
   Home,
-  IndianRupee,
   LayoutDashboard,
   Settings,
+  ShieldCheck,
   Shirt,
   Sparkles,
   Users,
@@ -46,8 +45,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { to: "/employees", label: t.nav.employees, icon: Users },
     { to: "/attendance", label: t.nav.attendance, icon: CalendarCheck2 },
     { to: "/biometric", label: t.nav.biometric, icon: Fingerprint },
-    { to: "/payroll", label: t.nav.payroll, icon: IndianRupee },
-    { to: "/leave", label: t.nav.leave, icon: CalendarOff },
     { to: "/reports", label: t.nav.reports, icon: BarChart3 },
     { to: "/ai-settings", label: t.nav.aiSettings, icon: Sparkles },
     { to: "/settings", label: t.nav.settings, icon: Settings },
@@ -145,9 +142,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {(!collapsed || isMobile) && <span>{t.app.home}</span>}
         </NavLink>
         {(!collapsed || isMobile) && (
-          <p className="mt-2.5 px-2 text-xs text-muted-foreground">
-            {t.app.demoMode}
-          </p>
+          <div className="mt-2.5 flex items-center gap-1.5 px-2 text-xs font-semibold text-primary">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+            <span>{t.app.adminOnlyBadge}</span>
+          </div>
         )}
       </div>
     </div>

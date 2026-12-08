@@ -5,6 +5,7 @@ import {
   Bell,
   ChevronRight,
   Home,
+  LogOut,
   Menu,
   Moon,
   PanelLeftClose,
@@ -14,14 +15,15 @@ import {
   UserCircle2,
 } from "lucide-react";
 import { EmployeeAvatar } from "@/components/common/EmployeeAvatar";
+import { useAIProvider } from "@/hooks/useAIProvider";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useTheme } from "@/hooks/useTheme";
+import { attendanceService } from "@/services/attendanceService";
 import { biometricService } from "@/services/biometricService";
 import { employeeService } from "@/services/employeeService";
-import { leaveService } from "@/services/leaveService";
-import { payrollService } from "@/services/payrollService";
 import { settingsService } from "@/services/settingsService";
 import { cn } from "@/utils/cn";
+import { getTodayISO } from "@/utils/dateFormatter";
 
 interface NavbarProps {
   collapsed: boolean;
@@ -36,6 +38,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const { language, setLanguage, t, translateDept } = useLanguage();
   const { theme, toggleTheme } = useTheme();
+  const { logout } = useAIProvider();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -70,25 +73,19 @@ export const Navbar: React.FC<NavbarProps> = ({
   // Notifications summary
   const notifications = useMemo(() => {
     void syncTick;
-    const pendingLeaves = leaveService
-      .getAll()
-      .filter((l) => l.status === "Pending").length;
+    const todayAbsent = attendanceService
+      .getByDate(getTodayISO())
+      .filter((r) => r.status === "Absent").length;
     const disconnectedDevices = biometricService
       .getDevices()
       .filter((d) => d.status === "Disconnected" || d.status === "Error").length;
-    const now = new Date();
-    const currentPayroll = payrollService.getRunByMonthYear(
-      now.getMonth() + 1,
-      now.getFullYear()
-    );
-    const hasDraftPayroll = currentPayroll && currentPayroll.status === "Draft";
 
     const items: Array<{ id: string; text: string; to: string }> = [];
-    if (pendingLeaves > 0) {
+    if (todayAbsent > 0) {
       items.push({
-        id: "leaves",
-        text: `${pendingLeaves} ${t.topbar.pendingLeavesAlert}`,
-        to: "/leave",
+        id: "absent",
+        text: `${todayAbsent} ${t.topbar.absentTodayAlert}`,
+        to: "/attendance",
       });
     }
     if (disconnectedDevices > 0) {
@@ -96,13 +93,6 @@ export const Navbar: React.FC<NavbarProps> = ({
         id: "devices",
         text: `${disconnectedDevices} ${t.topbar.disconnectedDeviceAlert}`,
         to: "/biometric",
-      });
-    }
-    if (hasDraftPayroll) {
-      items.push({
-        id: "payroll",
-        text: t.topbar.draftPayrollAlert,
-        to: "/payroll",
       });
     }
     return items;
@@ -125,9 +115,6 @@ export const Navbar: React.FC<NavbarProps> = ({
       return { title: t.nav.attendance, parent: null };
     if (p.startsWith("/biometric"))
       return { title: t.nav.biometric, parent: null };
-    if (p.startsWith("/payroll"))
-      return { title: t.nav.payroll, parent: null };
-    if (p.startsWith("/leave")) return { title: t.nav.leave, parent: null };
     if (p.startsWith("/reports"))
       return { title: t.nav.reports, parent: null };
     if (p.startsWith("/ai-settings"))
@@ -348,7 +335,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </Popover.Portal>
         </Popover.Root>
 
-        {/* Admin Profile Link */}
+        {/* Admin Profile Link & Sign Out */}
         <Link
           to="/settings"
           className="flex h-11 items-center gap-2 rounded-xl border bg-background px-3 hover:bg-accent transition-colors"
@@ -359,9 +346,21 @@ export const Navbar: React.FC<NavbarProps> = ({
             <p className="text-sm font-semibold text-foreground">
               {settings.app.adminName}
             </p>
-            <p className="text-xs text-muted-foreground">{t.app.admin}</p>
+            <p className="text-xs text-primary font-semibold">
+              {t.app.adminOnlyBadge}
+            </p>
           </div>
         </Link>
+
+        <button
+          type="button"
+          onClick={logout}
+          className="flex h-11 items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive/5 px-3 text-sm font-semibold text-destructive hover:bg-destructive/15 transition-colors"
+          title={t.auth.signOut}
+        >
+          <LogOut className="h-4 w-4 shrink-0" />
+          <span className="hidden xl:inline">{t.auth.signOut}</span>
+        </button>
       </div>
     </header>
   );

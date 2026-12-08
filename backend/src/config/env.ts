@@ -32,8 +32,6 @@ export const env = {
   jwtSecret: process.env.JWT_SECRET || "dev-only-jwt-secret-change-in-prod",
   adminUsername: process.env.ADMIN_USERNAME || "admin",
   adminPassword: process.env.ADMIN_PASSWORD || "vsg-admin-2026",
-  hrStaffUsername: process.env.HR_STAFF_USERNAME || "hrstaff",
-  hrStaffPassword: process.env.HR_STAFF_PASSWORD || "vsg-staff-2026",
   defaultProvider: (VALID_PROVIDERS.includes(
     (process.env.DEFAULT_AI_PROVIDER || "").toLowerCase() as ProviderId
   )

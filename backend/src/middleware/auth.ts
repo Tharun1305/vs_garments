@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
 
-export type UserRole = "admin" | "hr_staff";
+export type UserRole = "admin";
 
 export interface AuthenticatedUser {
   username: string;

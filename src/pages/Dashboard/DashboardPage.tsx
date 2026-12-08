@@ -16,11 +16,9 @@ import {
   CheckCircle2,
   Clock,
   Fingerprint,
-  IndianRupee,
   Phone,
   RefreshCw,
   UserCheck,
-  UserMinus,
   UserPlus,
   Users,
   UserX,
@@ -42,7 +40,6 @@ import { useToast } from "@/hooks/useToast";
 import { attendanceService } from "@/services/attendanceService";
 import { biometricService } from "@/services/biometricService";
 import { employeeService } from "@/services/employeeService";
-import { payrollService } from "@/services/payrollService";
 import { settingsService } from "@/services/settingsService";
 import {
   formatCurrencyINR,
@@ -50,7 +47,6 @@ import {
   formatDateTimeDDMMYYYY,
   getTodayISO,
 } from "@/utils/dateFormatter";
-import { calculateEmployeePayroll } from "@/utils/salaryCalculator";
 
 export const DashboardPage: React.FC = () => {
   const { language, t, translateDept, formatText } = useLanguage();
@@ -70,7 +66,6 @@ export const DashboardPage: React.FC = () => {
     const employees = employeeService.getAll();
     const activeEmployees = employees.filter((e) => e.status === "Active");
     const todayAttendance = attendanceService.getByDate(today);
-    const allAttendance = attendanceService.getAll();
     const devices = biometricService.getDevices();
     const holidays = attendanceService.getUpcomingHolidays();
     const settings = settingsService.get();
@@ -79,36 +74,12 @@ export const DashboardPage: React.FC = () => {
       (r) => r.status === "Present" || r.status === "Half Day"
     );
     const absentRecords = todayAttendance.filter((r) => r.status === "Absent");
-    const leaveRecords = todayAttendance.filter(
-      (r) => r.status === "Paid Leave" || r.status === "Unpaid Leave"
-    );
-
-    const now = new Date();
-    const currentMonth = now.getMonth() + 1;
-    const currentYear = now.getFullYear();
-    const existingPayroll = payrollService.getRunByMonthYear(
-      currentMonth,
-      currentYear
-    );
-
-    const estimatedMonthlyPayroll = existingPayroll
-      ? existingPayroll.totalNetSalary
-      : activeEmployees.reduce(
-          (sum, emp) =>
-            sum +
-            calculateEmployeePayroll({
-              employee: emp,
-              month: currentMonth,
-              year: currentYear,
-              attendanceRecords: allAttendance,
-              settings,
-            }).netSalary,
-          0
-        );
+    const connectedDevicesCount = devices.filter(
+      (d) => d.status === "Connected"
+    ).length;
 
     const empMap = new Map(employees.map((e) => [e.id, e]));
 
-    // Department chart data
     const deptData = settings.employee.departments.map((dept) => {
       const deptEmployees = activeEmployees.filter((e) => e.department === dept);
       const deptIds = new Set(deptEmployees.map((e) => e.id));
@@ -134,11 +105,10 @@ export const DashboardPage: React.FC = () => {
     return {
       employees,
       activeEmployees,
-      todayAttendance,
       presentCount: presentRecords.length,
       absentCount: absentRecords.length,
-      leaveCount: leaveRecords.length,
-      estimatedMonthlyPayroll,
+      connectedDevicesCount,
+      totalDevicesCount: devices.length,
       absentList: absentRecords
         .map((r) => ({ record: r, employee: empMap.get(r.employeeId) }))
         .filter((x) => Boolean(x.employee)),
@@ -161,7 +131,7 @@ export const DashboardPage: React.FC = () => {
       checkIn: "09:00",
       checkOut: "18:00",
       source: "Manual",
-      notes: "Marked present from Dashboard",
+      notes: "Marked present from Admin Dashboard",
     });
     showToast(t.attendance.toast.saved, "success");
     setRefreshTick((v) => v + 1);
@@ -221,22 +191,13 @@ export const DashboardPage: React.FC = () => {
       to: "/attendance",
     },
     {
-      title: t.dashboard.onLeave,
-      value: String(data.leaveCount),
-      hint: formatDateDDMMYYYY(today),
-      icon: UserMinus,
-      color:
-        "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
-      to: "/leave",
-    },
-    {
-      title: t.dashboard.monthlyPayroll,
-      value: formatCurrencyINR(data.estimatedMonthlyPayroll),
-      hint: t.dashboard.payrollHint,
-      icon: IndianRupee,
+      title: t.dashboard.biometricOnline,
+      value: `${data.connectedDevicesCount} / ${data.totalDevicesCount}`,
+      hint: t.dashboard.biometricHint,
+      icon: Fingerprint,
       color:
         "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
-      to: "/payroll",
+      to: "/biometric",
     },
   ];
 
@@ -259,8 +220,8 @@ export const DashboardPage: React.FC = () => {
         }
       />
 
-      {/* Five Large Summary Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      {/* Four Large Admin Summary Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {summaryCards.map((card) => {
           const Icon = card.icon;
           return (
@@ -320,10 +281,10 @@ export const DashboardPage: React.FC = () => {
               size="lg"
               variant="outline"
               className="w-full justify-start border-indigo-200 bg-indigo-50/70 text-indigo-900 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-900/60"
-              onClick={() => navigate("/payroll?action=generate")}
+              onClick={() => navigate("/biometric")}
             >
-              <IndianRupee className="h-5 w-5" />
-              {t.dashboard.generatePayroll}
+              <Fingerprint className="h-5 w-5" />
+              {t.dashboard.manageBiometric}
             </Button>
             <Button
               size="lg"
@@ -395,7 +356,7 @@ export const DashboardPage: React.FC = () => {
                   />
                   <Bar
                     dataKey="absentOrLeave"
-                    name={t.dashboard.leaveLabel}
+                    name={t.dashboard.absentLabel}
                     fill="#f59e0b"
                     radius={[6, 6, 0, 0]}
                   />
@@ -458,7 +419,7 @@ export const DashboardPage: React.FC = () => {
         </Card>
       </div>
 
-      {/* Bottom 3-Column Row: Today's Attendance, Absent Employees, Recent Employees + Upcoming Holidays */}
+      {/* Bottom 3-Column Row */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Today's Attendance */}
         <Card>
@@ -560,7 +521,7 @@ export const DashboardPage: React.FC = () => {
               )
             )}
 
-            {/* Upcoming Holidays Mini Card */}
+            {/* Upcoming Holidays */}
             <div className="pt-3 border-t">
               <h4 className="mb-2.5 text-base font-bold text-foreground">
                 {t.dashboard.upcomingHolidays}
@@ -655,4 +616,3 @@ export const DashboardPage: React.FC = () => {
     </div>
   );
 };
-

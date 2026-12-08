@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import {
   Building2,
   Clock,
-  IndianRupee,
   Plus,
   RotateCcw,
   Save,
@@ -190,10 +189,6 @@ export const SettingsPage: React.FC = () => {
           <TabsTrigger value="attendance">
             <ShieldCheck className="h-4 w-4" />
             {t.settings.tabs.attendance}
-          </TabsTrigger>
-          <TabsTrigger value="salary">
-            <IndianRupee className="h-4 w-4" />
-            {t.settings.tabs.salary}
           </TabsTrigger>
           <TabsTrigger value="application">
             <Settings2 className="h-4 w-4" />
@@ -639,118 +634,7 @@ export const SettingsPage: React.FC = () => {
           </Card>
         </TabsContent>
 
-        {/* 5. Salary Settings */}
-        <TabsContent value="salary">
-          <Card>
-            <CardHeader>
-              <CardTitle>{t.settings.tabs.salary}</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <div className="space-y-1.5">
-                  <Label>{t.settings.salary.basicSalaryPercent}</Label>
-                  <Input
-                    type="number"
-                    min={10}
-                    max={100}
-                    value={settings.salary.basicSalaryPercent}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        salary: {
-                          ...prev.salary,
-                          basicSalaryPercent: Number(e.target.value) || 60,
-                        },
-                      }))
-                    }
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{t.settings.salary.overtimeMultiplier}</Label>
-                  <Input
-                    type="number"
-                    step="0.25"
-                    min={1}
-                    max={3}
-                    value={settings.salary.overtimeMultiplier}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        salary: {
-                          ...prev.salary,
-                          overtimeMultiplier: Number(e.target.value) || 1.5,
-                        },
-                      }))
-                    }
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{t.settings.salary.defaultBonus}</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    step={100}
-                    value={settings.salary.defaultBonus}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        salary: {
-                          ...prev.salary,
-                          defaultBonus: Number(e.target.value) || 0,
-                        },
-                      }))
-                    }
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{t.settings.salary.pfPercent}</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={25}
-                    step="0.5"
-                    value={settings.salary.pfPercent}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        salary: {
-                          ...prev.salary,
-                          pfPercent: Number(e.target.value) || 0,
-                        },
-                      }))
-                    }
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{t.settings.salary.esiPercent}</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={10}
-                    step="0.25"
-                    value={settings.salary.esiPercent}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        salary: {
-                          ...prev.salary,
-                          esiPercent: Number(e.target.value) || 0,
-                        },
-                      }))
-                    }
-                  />
-                </div>
-              </div>
-
-              <Button onClick={() => saveAll(settings)}>
-                <Save className="h-4 w-4" />
-                {t.settings.saveSection}
-              </Button>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* 6. Application Settings */}
+        {/* 5. Application Settings */}
         <TabsContent value="application" className="space-y-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Card>
