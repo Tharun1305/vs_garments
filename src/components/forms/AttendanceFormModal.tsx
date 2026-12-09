@@ -42,7 +42,7 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
   defaultEmployeeId,
   onSaved,
 }) => {
-  const { t, translateDept, translateName } = useLanguage();
+  const { t, translateName } = useLanguage();
   const { showToast } = useToast();
   const settings = settingsService.get();
 
@@ -190,7 +190,7 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
               <option value="">{t.attendance.form.selectEmployee}</option>
               {employees.map((emp) => (
                 <option key={emp.id} value={emp.id}>
-                  {emp.id} - {translateName(emp.fullName, emp.fullNameTa)} ({translateDept(emp.department)})
+                  {emp.id} - {translateName(emp.fullName, emp.fullNameTa)}
                 </option>
               ))}
             </Select>

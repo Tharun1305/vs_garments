@@ -37,7 +37,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   employee,
   onSaved,
 }) => {
-  const { t, translateDept, translateDesignation } = useLanguage();
+  const { t } = useLanguage();
   const { showToast } = useToast();
   const settings = settingsService.get();
   const [photoPreview, setPhotoPreview] = useState<string>("");
@@ -52,14 +52,6 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           .trim()
           .regex(/^[0-9+\-\s]{10,15}$/, t.employees.validation.phoneRequired),
         address: z.string().trim().min(3, t.employees.validation.addressRequired),
-        department: z
-          .string()
-          .trim()
-          .min(1, t.employees.validation.departmentRequired),
-        designation: z
-          .string()
-          .trim()
-          .min(1, t.employees.validation.designationRequired),
         joiningDate: z
           .string()
           .trim()
@@ -93,8 +85,6 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
       fullName: "",
       phone: "",
       address: "",
-      department: settings.employee.departments[0] || "Stitching",
-      designation: settings.employee.designations[0] || "Tailor / Sewing Operator",
       joiningDate: getTodayISO(),
       biometricId: "",
       monthlySalary: 14500,
@@ -111,8 +101,6 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
         fullName: employee.fullName,
         phone: employee.phone,
         address: employee.address,
-        department: employee.department,
-        designation: employee.designation,
         joiningDate: employee.joiningDate,
         biometricId: employee.biometricId,
         monthlySalary: employee.monthlySalary,
@@ -129,9 +117,6 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
         fullName: "",
         phone: "",
         address: "",
-        department: settings.employee.departments[1] || "Stitching",
-        designation:
-          settings.employee.designations[0] || "Tailor / Sewing Operator",
         joiningDate: getTodayISO(),
         biometricId: employeeService.getNextBiometricId(),
         monthlySalary: 14500,
@@ -141,7 +126,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
       });
       setPhotoPreview("");
     }
-  }, [open, employee, reset, settings.employee.departments, settings.employee.designations, settings.working.shifts]);
+  }, [open, employee, reset, settings.working.shifts]);
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -313,44 +298,6 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
               {t.employees.form.sectionJob}
             </h4>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="emp-dept">{t.employees.form.department}</Label>
-                <Select id="emp-dept" {...register("department")}>
-                  <option value="">{t.employees.form.selectDepartment}</option>
-                  {settings.employee.departments.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {translateDept(dept)}
-                    </option>
-                  ))}
-                </Select>
-                {errors.department && (
-                  <p className="text-sm font-medium text-destructive">
-                    {errors.department.message}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="emp-desig">
-                  {t.employees.form.designation}
-                </Label>
-                <Select id="emp-desig" {...register("designation")}>
-                  <option value="">
-                    {t.employees.form.selectDesignation}
-                  </option>
-                  {settings.employee.designations.map((desig) => (
-                    <option key={desig} value={desig}>
-                      {translateDesignation(desig)}
-                    </option>
-                  ))}
-                </Select>
-                {errors.designation && (
-                  <p className="text-sm font-medium text-destructive">
-                    {errors.designation.message}
-                  </p>
-                )}
-              </div>
-
               <div className="space-y-1.5">
                 <Label htmlFor="emp-join">
                   {t.employees.form.joiningDate}

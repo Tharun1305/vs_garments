@@ -31,7 +31,6 @@ import { useLanguage } from "@/hooks/useLanguage";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useToast } from "@/hooks/useToast";
 import { employeeService } from "@/services/employeeService";
-import { settingsService } from "@/services/settingsService";
 import type { Employee } from "@/types";
 import { formatCurrencyINR } from "@/utils/dateFormatter";
 import { matchesNameSearch } from "@/utils/tamilNames";
@@ -47,8 +46,6 @@ const PAGE_SIZE = 15;
 interface EmployeeItemProps {
   emp: Employee;
   displayName: string;
-  deptLabel: string;
-  designationLabel: string;
   viewLabel: string;
   editLabel: string;
   deleteLabel: string;
@@ -60,8 +57,6 @@ const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
   ({
     emp,
     displayName,
-    deptLabel,
-    designationLabel,
     viewLabel,
     editLabel,
     deleteLabel,
@@ -82,9 +77,7 @@ const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
         >
           {displayName}
         </Link>
-        <p className="text-xs text-muted-foreground">{designationLabel}</p>
       </TableCell>
-      <TableCell>{deptLabel}</TableCell>
       <TableCell className="whitespace-nowrap">{emp.phone}</TableCell>
       <TableCell className="font-semibold whitespace-nowrap">
         {formatCurrencyINR(emp.monthlySalary)}
@@ -130,7 +123,6 @@ const EmployeeMobileCard = React.memo<EmployeeItemProps>(
   ({
     emp,
     displayName,
-    deptLabel,
     viewLabel,
     editLabel,
     deleteLabel,
@@ -150,7 +142,7 @@ const EmployeeMobileCard = React.memo<EmployeeItemProps>(
                 {displayName}
               </Link>
               <p className="break-words text-sm text-muted-foreground">
-                {emp.id} • {deptLabel}
+                {emp.id}
               </p>
             </div>
           </div>
@@ -195,15 +187,13 @@ const EmployeeMobileCard = React.memo<EmployeeItemProps>(
 EmployeeMobileCard.displayName = "EmployeeMobileCard";
 
 export const EmployeesPage: React.FC = () => {
-  const { t, translateDept, translateDesignation, translateName, formatText } =
-    useLanguage();
+  const { t, translateName, formatText } = useLanguage();
   const { showToast } = useToast();
   const isDesktop = useMediaQuery("(min-width: 1280px)");
 
   const [refreshTick, setRefreshTick] = useState(0);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const [deptFilter, setDeptFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [page, setPage] = useState(1);
   const [showAll, setShowAll] = useState(false);
@@ -211,11 +201,6 @@ export const EmployeesPage: React.FC = () => {
   const [formOpen, setFormOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Employee | null>(null);
-
-  const settings = useMemo(() => {
-    void refreshTick;
-    return settingsService.get();
-  }, [refreshTick]);
 
   const employees = useMemo(() => {
     void refreshTick;
@@ -225,7 +210,6 @@ export const EmployeesPage: React.FC = () => {
   const filteredEmployees = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     return employees.filter((emp) => {
-      if (deptFilter !== "ALL" && emp.department !== deptFilter) return false;
       if (statusFilter !== "ALL" && emp.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -236,11 +220,11 @@ export const EmployeesPage: React.FC = () => {
         String(emp.rNo || "").includes(q)
       );
     });
-  }, [employees, deferredSearch, deptFilter, statusFilter]);
+  }, [employees, deferredSearch, statusFilter]);
 
   useEffect(() => {
     setPage(1);
-  }, [deferredSearch, deptFilter, statusFilter]);
+  }, [deferredSearch, statusFilter]);
 
   const totalPages = Math.max(
     1,
@@ -292,7 +276,7 @@ export const EmployeesPage: React.FC = () => {
       <Card>
         <CardContent className="p-4 sm:p-5">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-            <div className="relative md:col-span-6">
+            <div className="relative md:col-span-8">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
@@ -302,22 +286,7 @@ export const EmployeesPage: React.FC = () => {
               />
             </div>
 
-            <div className="md:col-span-3">
-              <Select
-                value={deptFilter}
-                onChange={(e) => setDeptFilter(e.target.value)}
-                aria-label={t.employees.filterDepartment}
-              >
-                <option value="ALL">{t.employees.allDepartments}</option>
-                {settings.employee.departments.map((d) => (
-                  <option key={d} value={d}>
-                    {translateDept(d)}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            <div className="md:col-span-3">
+            <div className="md:col-span-4">
               <Select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
@@ -368,7 +337,6 @@ export const EmployeesPage: React.FC = () => {
                     <TableHead>{t.employees.table.photo}</TableHead>
                     <TableHead>{t.employees.table.employeeId}</TableHead>
                     <TableHead>{t.employees.table.name}</TableHead>
-                    <TableHead>{t.employees.table.department}</TableHead>
                     <TableHead>{t.employees.table.phone}</TableHead>
                     <TableHead>{t.employees.table.salary}</TableHead>
                     <TableHead>{t.employees.table.status}</TableHead>
@@ -383,8 +351,6 @@ export const EmployeesPage: React.FC = () => {
                       key={emp.id}
                       emp={emp}
                       displayName={translateName(emp.fullName, emp.fullNameTa)}
-                      deptLabel={translateDept(emp.department)}
-                      designationLabel={translateDesignation(emp.designation)}
                       viewLabel={t.app.view}
                       editLabel={t.app.edit}
                       deleteLabel={t.app.delete}
@@ -403,8 +369,6 @@ export const EmployeesPage: React.FC = () => {
                   key={emp.id}
                   emp={emp}
                   displayName={translateName(emp.fullName, emp.fullNameTa)}
-                  deptLabel={translateDept(emp.department)}
-                  designationLabel={translateDesignation(emp.designation)}
                   viewLabel={t.app.view}
                   editLabel={t.app.edit}
                   deleteLabel={t.app.delete}

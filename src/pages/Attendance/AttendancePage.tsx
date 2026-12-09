@@ -34,7 +34,6 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useToast } from "@/hooks/useToast";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
-import { settingsService } from "@/services/settingsService";
 import type { AttendanceRecord, Employee } from "@/types";
 import { cn } from "@/utils/cn";
 import {
@@ -56,7 +55,6 @@ interface AttendanceItemProps {
   employee: Employee;
   displayName: string;
   record: AttendanceRecord | null;
-  deptLabel: string;
   hrsLabel: string;
   lateLabel: string;
   actionLabel: string;
@@ -64,7 +62,7 @@ interface AttendanceItemProps {
 }
 
 const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
-  ({ employee, displayName, record, deptLabel, hrsLabel, lateLabel, actionLabel, onMark }) => (
+  ({ employee, displayName, record, hrsLabel, lateLabel, actionLabel, onMark }) => (
     <TableRow>
       <TableCell className="font-bold text-primary">{employee.id}</TableCell>
       <TableCell>
@@ -74,10 +72,7 @@ const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
             photo={employee.photo}
             size="sm"
           />
-          <div>
-            <p className="font-semibold text-foreground">{displayName}</p>
-            <p className="text-xs text-muted-foreground">{deptLabel}</p>
-          </div>
+          <p className="font-semibold text-foreground">{displayName}</p>
         </div>
       </TableCell>
       <TableCell className="whitespace-nowrap">
@@ -141,7 +136,6 @@ const AttendanceMobileCard = React.memo<AttendanceMobileProps>(
     employee,
     displayName,
     record,
-    deptLabel,
     hrsLabel,
     lateLabel,
     actionLabel,
@@ -165,7 +159,7 @@ const AttendanceMobileCard = React.memo<AttendanceMobileProps>(
                 {displayName}
               </p>
               <p className="break-words text-xs text-muted-foreground">
-                {employee.id} • {deptLabel}
+                {employee.id}
               </p>
             </div>
           </div>
@@ -227,7 +221,7 @@ const AttendanceMobileCard = React.memo<AttendanceMobileProps>(
 AttendanceMobileCard.displayName = "AttendanceMobileCard";
 
 export const AttendancePage: React.FC = () => {
-  const { language, t, translateDept, translateName, formatText } = useLanguage();
+  const { language, t, translateName, formatText } = useLanguage();
   const { showToast } = useToast();
   const isDesktop = useMediaQuery("(min-width: 1280px)");
   const isSmUp = useMediaQuery("(min-width: 640px)");
@@ -237,7 +231,6 @@ export const AttendancePage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<"daily" | "calendar">("daily");
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const [deptFilter, setDeptFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [visibleLimit, setVisibleLimit] = useState(ATT_BATCH_SIZE);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -255,11 +248,6 @@ export const AttendancePage: React.FC = () => {
     undefined
   );
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
-
-  const settings = useMemo(() => {
-    void refreshTick;
-    return settingsService.get();
-  }, [refreshTick]);
 
   const { employees, activeEmployees, dayRecords, allAttendance } =
     useMemo(() => {
@@ -292,9 +280,6 @@ export const AttendancePage: React.FC = () => {
         record: recordMap.get(emp.id) || null,
       }))
       .filter(({ employee, record }) => {
-        if (deptFilter !== "ALL" && employee.department !== deptFilter) {
-          return false;
-        }
         if (statusFilter !== "ALL") {
           if (!record || record.status !== statusFilter) return false;
         }
@@ -305,11 +290,11 @@ export const AttendancePage: React.FC = () => {
           employee.biometricId.toLowerCase().includes(q)
         );
       });
-  }, [activeEmployees, recordMap, deptFilter, statusFilter, deferredSearch]);
+  }, [activeEmployees, recordMap, statusFilter, deferredSearch]);
 
   useEffect(() => {
     setVisibleLimit(ATT_BATCH_SIZE);
-  }, [selectedDate, deferredSearch, deptFilter, statusFilter]);
+  }, [selectedDate, deferredSearch, statusFilter]);
 
   const visibleRows = useMemo(
     () => mergedRows.slice(0, visibleLimit),
@@ -572,7 +557,7 @@ export const AttendancePage: React.FC = () => {
                   )}
                 </div>
 
-                <div className="relative md:col-span-4 xl:col-span-4">
+                <div className="relative md:col-span-5 xl:col-span-6">
                   <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     value={search}
@@ -582,21 +567,7 @@ export const AttendancePage: React.FC = () => {
                   />
                 </div>
 
-                <div className="md:col-span-2 xl:col-span-2">
-                  <Select
-                    value={deptFilter}
-                    onChange={(e) => setDeptFilter(e.target.value)}
-                  >
-                    <option value="ALL">{t.employees.allDepartments}</option>
-                    {settings.employee.departments.map((d) => (
-                      <option key={d} value={d}>
-                        {translateDept(d)}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                <div className="md:col-span-2 xl:col-span-3">
+                <div className="md:col-span-3 xl:col-span-3">
                   <Select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value)}
@@ -653,7 +624,6 @@ export const AttendancePage: React.FC = () => {
                           employee={employee}
                           displayName={translateName(employee.fullName, employee.fullNameTa)}
                           record={record}
-                          deptLabel={translateDept(employee.department)}
                           hrsLabel={t.app.hrs}
                           lateLabel={t.attendance.table.lateTag}
                           actionLabel={
@@ -673,7 +643,6 @@ export const AttendancePage: React.FC = () => {
                       employee={employee}
                       displayName={translateName(employee.fullName, employee.fullNameTa)}
                       record={record}
-                      deptLabel={translateDept(employee.department)}
                       hrsLabel={t.app.hrs}
                       lateLabel={t.attendance.table.lateTag}
                       actionLabel={

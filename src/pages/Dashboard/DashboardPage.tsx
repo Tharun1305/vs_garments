@@ -28,15 +28,14 @@ import { useToast } from "@/hooks/useToast";
 import { attendanceService } from "@/services/attendanceService";
 import { biometricService } from "@/services/biometricService";
 import { employeeService } from "@/services/employeeService";
-import { settingsService } from "@/services/settingsService";
 import {
   formatDateDDMMYYYY,
   formatDateTimeDDMMYYYY,
   getTodayISO,
 } from "@/utils/dateFormatter";
 
-const DepartmentBarChart = lazy(
-  () => import("@/pages/Dashboard/DepartmentBarChart")
+const AttendanceTrendChart = lazy(
+  () => import("@/pages/Dashboard/AttendanceTrendChart")
 );
 const EmployeeFormModal = lazy(() =>
   import("@/components/forms/EmployeeFormModal").then((m) => ({
@@ -50,7 +49,7 @@ const AttendanceFormModal = lazy(() =>
 );
 
 export const DashboardPage: React.FC = () => {
-  const { language, t, translateDept, translateName, translateDeviceName, formatText } = useLanguage();
+  const { language, t, translateName, translateDeviceName, formatText } = useLanguage();
   const { theme } = useTheme();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -67,11 +66,11 @@ export const DashboardPage: React.FC = () => {
     void refreshTick;
     const employees = employeeService.getAll();
     const activeEmployees = employees.filter((e) => e.status === "Active");
-    const todayAttendance = attendanceService.getByDate(today);
+    const allAttendance = attendanceService.getAll();
+    const todayAttendance = allAttendance.filter((r) => r.date === today);
     const devices = biometricService.getDevices();
     const routerIp = biometricService.getRouterIp();
     const holidays = attendanceService.getUpcomingHolidays();
-    const settings = settingsService.get();
 
     const presentRecords = todayAttendance.filter(
       (r) => r.status === "Present" || r.status === "Half Day"
@@ -81,18 +80,18 @@ export const DashboardPage: React.FC = () => {
 
     const empMap = new Map(employees.map((e) => [e.id, e]));
 
-    const deptCounts = new Map<
+    const dateCounts = new Map<
       string,
       { present: number; absentOrLeave: number }
     >();
-    for (const dept of settings.employee.departments) {
-      deptCounts.set(dept, { present: 0, absentOrLeave: 0 });
-    }
-    for (const r of todayAttendance) {
+    for (const r of allAttendance) {
       const emp = empMap.get(r.employeeId);
       if (!emp || emp.status !== "Active") continue;
-      const bucket = deptCounts.get(emp.department);
-      if (!bucket) continue;
+      let bucket = dateCounts.get(r.date);
+      if (!bucket) {
+        bucket = { present: 0, absentOrLeave: 0 };
+        dateCounts.set(r.date, bucket);
+      }
       if (r.status === "Present" || r.status === "Half Day") {
         bucket.present += 1;
       } else if (
@@ -104,10 +103,12 @@ export const DashboardPage: React.FC = () => {
       }
     }
 
-    const deptData = settings.employee.departments.map((dept) => {
-      const counts = deptCounts.get(dept) || { present: 0, absentOrLeave: 0 };
+    const recentDates = Array.from(dateCounts.keys()).sort().slice(-7);
+    const trendData = recentDates.map((date) => {
+      const counts = dateCounts.get(date) || { present: 0, absentOrLeave: 0 };
+      const [, m, d] = date.split("-");
       return {
-        dept: translateDept(dept),
+        label: d && m ? `${d}/${m}` : date,
         present: counts.present,
         absentOrLeave: counts.absentOrLeave,
       };
@@ -129,9 +130,9 @@ export const DashboardPage: React.FC = () => {
         .filter((x) => Boolean(x.employee)),
       devices,
       holidays: holidays.slice(0, 3),
-      deptData,
+      trendData,
     };
-  }, [refreshTick, today, translateDept]);
+  }, [refreshTick, today]);
 
   const handleQuickMarkPresent = useCallback(
     (employeeId: string) => {
@@ -322,7 +323,7 @@ export const DashboardPage: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* Main Section: Department Attendance Chart & Biometric Device Status */}
+      {/* Main Section: 7-Day Attendance Chart & Biometric Device Status */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[13fr_7fr]">
         <Card className="flex min-w-0 flex-col overflow-hidden">
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
@@ -338,16 +339,16 @@ export const DashboardPage: React.FC = () => {
           </CardHeader>
           <CardContent className="flex-1 min-w-0">
             {!isMdUp ? (
-              /* Mobile-First Department Breakdown Bars (<768px, avoids cramped chart labels on narrow screens) */
+              /* Mobile-First Daily Breakdown Bars (<768px) */
               <div className="space-y-3">
-                {data.deptData.map((row) => {
+                {data.trendData.map((row) => {
                   const total = Math.max(1, row.present + row.absentOrLeave);
                   const presentPct = Math.round((row.present / total) * 100);
                   return (
-                    <div key={row.dept} className="space-y-1.5">
+                    <div key={row.label} className="space-y-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
                         <span className="min-w-0 break-words font-semibold text-foreground">
-                          {row.dept}
+                          {row.label}
                         </span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
                           <strong className="text-[#3478F6]">{row.present}</strong>{" "}
@@ -380,8 +381,8 @@ export const DashboardPage: React.FC = () => {
                   <div className="h-[300px] w-full animate-pulse rounded-lg bg-muted/40" />
                 }
               >
-                <DepartmentBarChart
-                  data={data.deptData}
+                <AttendanceTrendChart
+                  data={data.trendData}
                   theme={theme}
                   presentLabel={t.dashboard.presentLabel}
                   absentLabel={t.dashboard.absentLabel}
@@ -489,7 +490,7 @@ export const DashboardPage: React.FC = () => {
                           {translateName(employee.fullName, employee.fullNameTa)}
                         </Link>
                         <p className="break-words text-xs leading-snug text-muted-foreground">
-                          {translateDept(employee.department)} •{" "}
+                          {employee.id} •{" "}
                           {t.dashboard.checkedInAt} {record.checkIn || "—"}
                         </p>
                       </div>

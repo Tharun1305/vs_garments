@@ -10,80 +10,20 @@ import {
   YAxis,
 } from "recharts";
 
-export interface DeptChartDatum {
-  dept: string;
+export interface AttendanceChartDatum {
+  label: string;
   present: number;
   absentOrLeave: number;
 }
 
-interface DepartmentBarChartProps {
-  data: DeptChartDatum[];
+interface AttendanceTrendChartProps {
+  data: AttendanceChartDatum[];
   theme: "light" | "dark";
   presentLabel: string;
   absentLabel: string;
 }
 
-function splitAxisLabel(label: string, maxChars = 11): string[] {
-  const words = label.trim().split(/\s+/);
-  if (words.length <= 1) {
-    return label.length > 14 ? [`${label.slice(0, 12)}…`] : [label];
-  }
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length <= maxChars || !current) {
-      current = candidate;
-    } else {
-      lines.push(current);
-      current = word;
-    }
-  }
-  if (current) lines.push(current);
-  if (lines.length > 2) {
-    return [lines[0], `${lines[1].slice(0, maxChars - 1)}…`];
-  }
-  return lines;
-}
-
-interface CustomTickProps {
-  x?: number | string;
-  y?: number | string;
-  payload?: { value?: string };
-  fill: string;
-}
-
-const WrappedAxisTick: React.FC<CustomTickProps> = ({
-  x = 0,
-  y = 0,
-  payload,
-  fill,
-}) => {
-  const lines = splitAxisLabel(String(payload?.value ?? ""));
-  const nx = Number(x);
-  const ny = Number(y);
-  return (
-    <g transform={`translate(${nx},${ny})`}>
-      <text
-        x={0}
-        y={0}
-        dy={12}
-        textAnchor="middle"
-        fill={fill}
-        fontSize={11}
-        fontFamily="inherit"
-      >
-        {lines.map((line, idx) => (
-          <tspan key={idx} x={0} dy={idx === 0 ? 0 : 13}>
-            {line}
-          </tspan>
-        ))}
-      </text>
-    </g>
-  );
-};
-
-export const DepartmentBarChart: React.FC<DepartmentBarChartProps> = React.memo(
+export const AttendanceTrendChart: React.FC<AttendanceTrendChartProps> = React.memo(
   ({ data, theme, presentLabel, absentLabel }) => {
     const axisColor = theme === "dark" ? "#A0A0A0" : "#777777";
     return (
@@ -99,19 +39,15 @@ export const DepartmentBarChart: React.FC<DepartmentBarChartProps> = React.memo(
               stroke={theme === "dark" ? "#333333" : "#EAEAEA"}
             />
             <XAxis
-              dataKey="dept"
+              dataKey="label"
               axisLine={false}
               tickLine={false}
               interval={0}
-              height={46}
-              tick={(tickProps) => (
-                <WrappedAxisTick
-                  x={tickProps.x}
-                  y={tickProps.y}
-                  payload={tickProps.payload}
-                  fill={axisColor}
-                />
-              )}
+              tick={{
+                fill: axisColor,
+                fontSize: 12,
+                fontFamily: "inherit",
+              }}
             />
             <YAxis
               tick={{
@@ -156,6 +92,6 @@ export const DepartmentBarChart: React.FC<DepartmentBarChartProps> = React.memo(
     );
   }
 );
-DepartmentBarChart.displayName = "DepartmentBarChart";
+AttendanceTrendChart.displayName = "AttendanceTrendChart";
 
-export default DepartmentBarChart;
+export default AttendanceTrendChart;

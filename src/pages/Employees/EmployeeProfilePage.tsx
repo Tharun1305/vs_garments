@@ -43,13 +43,7 @@ const EmployeeFormModal = lazy(() =>
 
 export const EmployeeProfilePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const {
-    t,
-    translateDept,
-    translateDesignation,
-    translateName,
-    translateAddress,
-  } = useLanguage();
+  const { t, translateName, translateAddress } = useLanguage();
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const [refreshTick, setRefreshTick] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
@@ -122,10 +116,6 @@ export const EmployeeProfilePage: React.FC = () => {
                   <Badge variant="default">{employee.id}</Badge>
                   <EmployeeStatusBadge status={employee.status} />
                 </div>
-                <p className="mt-1 break-words text-xs sm:text-sm font-medium text-muted-foreground">
-                  {translateDesignation(employee.designation)} •{" "}
-                  {translateDept(employee.department)}
-                </p>
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs sm:text-sm text-muted-foreground">
                   <span className="inline-flex items-center gap-1.5">
                     <Phone className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -211,22 +201,6 @@ export const EmployeeProfilePage: React.FC = () => {
               <CardTitle>{t.employees.profile.jobDetails}</CardTitle>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border border-border p-3.5">
-                <p className="text-xs text-muted-foreground">
-                  {t.employees.table.department}
-                </p>
-                <p className="mt-1 text-sm sm:text-base font-semibold">
-                  {translateDept(employee.department)}
-                </p>
-              </div>
-              <div className="rounded-lg border border-border p-3.5">
-                <p className="text-xs text-muted-foreground">
-                  {t.employees.table.designation}
-                </p>
-                <p className="mt-1 text-sm sm:text-base font-semibold">
-                  {translateDesignation(employee.designation)}
-                </p>
-              </div>
               <div className="rounded-lg border border-border p-3.5">
                 <p className="text-xs text-muted-foreground">
                   {t.employees.profile.joiningDate}

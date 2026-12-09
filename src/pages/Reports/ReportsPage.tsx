@@ -44,7 +44,7 @@ type ReportType =
   | "overtime";
 
 export const ReportsPage: React.FC = () => {
-  const { language, t, translateDept, translateName } = useLanguage();
+  const { language, t, translateName } = useLanguage();
   const isDesktop = useMediaQuery("(min-width: 1280px)");
   const settings = useMemo(() => settingsService.get(), []);
 
@@ -55,7 +55,6 @@ export const ReportsPage: React.FC = () => {
   const [dateFilter, setDateFilter] = useState(today);
   const [monthFilter, setMonthFilter] = useState(now.getMonth() + 1);
   const [yearFilter, setYearFilter] = useState(now.getFullYear());
-  const [deptFilter, setDeptFilter] = useState("ALL");
   const [employeeFilter, setEmployeeFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
@@ -85,7 +84,6 @@ export const ReportsPage: React.FC = () => {
     return allAttendance.filter((rec) => {
       const emp = empMap.get(rec.employeeId);
       if (!emp) return false;
-      if (deptFilter !== "ALL" && emp.department !== deptFilter) return false;
       if (
         reportType === "employeeAttendance" &&
         employeeFilter !== "ALL" &&
@@ -118,7 +116,6 @@ export const ReportsPage: React.FC = () => {
   }, [
     allAttendance,
     empMap,
-    deptFilter,
     reportType,
     employeeFilter,
     deferredSearch,
@@ -148,7 +145,6 @@ export const ReportsPage: React.FC = () => {
 
     return employees
       .filter((e) => e.status === "Active")
-      .filter((e) => deptFilter === "ALL" || e.department === deptFilter)
       .filter(
         (e) =>
           !q ||
@@ -173,7 +169,6 @@ export const ReportsPage: React.FC = () => {
   }, [
     reportType,
     employees,
-    deptFilter,
     deferredSearch,
     allAttendance,
     monthPrefix,
@@ -185,7 +180,6 @@ export const ReportsPage: React.FC = () => {
     reportType,
     dateFilter,
     monthPrefix,
-    deptFilter,
     employeeFilter,
     deferredSearch,
   ]);
@@ -220,7 +214,6 @@ export const ReportsPage: React.FC = () => {
         [
           t.employees.table.employeeId,
           t.employees.table.name,
-          t.employees.table.department,
           t.attendance.summary.present,
           t.attendance.summary.halfDay,
           t.attendance.summary.absent,
@@ -229,7 +222,6 @@ export const ReportsPage: React.FC = () => {
         monthlySummaryRows.map((row) => [
           row.employee.id,
           translateName(row.employee.fullName, row.employee.fullNameTa),
-          row.employee.department,
           row.present,
           row.halfDay,
           row.absent,
@@ -245,7 +237,6 @@ export const ReportsPage: React.FC = () => {
         t.attendance.form.date,
         t.attendance.table.employeeId,
         t.attendance.table.employeeName,
-        t.employees.table.department,
         t.attendance.table.checkIn,
         t.attendance.table.checkOut,
         t.attendance.table.workingHours,
@@ -259,7 +250,6 @@ export const ReportsPage: React.FC = () => {
           formatDateDDMMYYYY(rec.date),
           rec.employeeId,
           emp ? translateName(emp.fullName, emp.fullNameTa) : "",
-          emp?.department || "",
           rec.checkIn,
           rec.checkOut,
           rec.workingHours,
@@ -373,22 +363,8 @@ export const ReportsPage: React.FC = () => {
               </>
             )}
 
-            <div className="lg:col-span-3">
-              <Select
-                value={deptFilter}
-                onChange={(e) => setDeptFilter(e.target.value)}
-              >
-                <option value="ALL">{t.employees.allDepartments}</option>
-                {settings.employee.departments.map((d) => (
-                  <option key={d} value={d}>
-                    {translateDept(d)}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
             {reportType === "employeeAttendance" && (
-              <div className="lg:col-span-3">
+              <div className="lg:col-span-4">
                 <Select
                   value={employeeFilter}
                   onChange={(e) => setEmployeeFilter(e.target.value)}
@@ -407,10 +383,10 @@ export const ReportsPage: React.FC = () => {
               className={cn(
                 "relative",
                 reportType === "employeeAttendance"
-                  ? "sm:col-span-2 lg:col-span-2"
+                  ? "sm:col-span-2 lg:col-span-4"
                   : isDateMode
-                    ? "lg:col-span-6"
-                    : "lg:col-span-5"
+                    ? "lg:col-span-9"
+                    : "lg:col-span-8"
               )}
             >
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -437,7 +413,6 @@ export const ReportsPage: React.FC = () => {
                     <TableRow>
                       <TableHead>{t.employees.table.employeeId}</TableHead>
                       <TableHead>{t.employees.table.name}</TableHead>
-                      <TableHead>{t.employees.table.department}</TableHead>
                       <TableHead>{t.attendance.summary.present}</TableHead>
                       <TableHead>{t.attendance.summary.halfDay}</TableHead>
                       <TableHead>{t.attendance.summary.absent}</TableHead>
@@ -452,9 +427,6 @@ export const ReportsPage: React.FC = () => {
                         </TableCell>
                         <TableCell className="font-semibold">
                           {translateName(row.employee.fullName, row.employee.fullNameTa)}
-                        </TableCell>
-                        <TableCell>
-                          {translateDept(row.employee.department)}
                         </TableCell>
                         <TableCell className="font-bold text-emerald-600 dark:text-emerald-400">
                           {row.present}
@@ -483,7 +455,7 @@ export const ReportsPage: React.FC = () => {
                             {translateName(row.employee.fullName, row.employee.fullNameTa)}
                           </p>
                           <p className="break-words text-xs text-muted-foreground">
-                            {row.employee.id} • {translateDept(row.employee.department)}
+                            {row.employee.id}
                           </p>
                         </div>
                         <Badge variant="outline">
@@ -622,9 +594,6 @@ export const ReportsPage: React.FC = () => {
                           <p className="font-semibold">
                             {emp ? translateName(emp.fullName, emp.fullNameTa) : ""}
                           </p>
-                          <p className="text-xs text-muted-foreground">
-                            {emp ? translateDept(emp.department) : ""}
-                          </p>
                         </TableCell>
                         <TableCell>{rec.checkIn || "-"}</TableCell>
                         <TableCell>{rec.checkOut || "-"}</TableCell>
@@ -667,8 +636,7 @@ export const ReportsPage: React.FC = () => {
                             {emp ? translateName(emp.fullName, emp.fullNameTa) : rec.employeeId}
                           </p>
                           <p className="break-words text-xs text-muted-foreground">
-                            {rec.employeeId} • {emp ? translateDept(emp.department) : ""} •{" "}
-                            {formatDateDDMMYYYY(rec.date)}
+                            {rec.employeeId} • {formatDateDDMMYYYY(rec.date)}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">

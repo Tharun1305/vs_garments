@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   Trash2,
   Upload,
-  Users,
 } from "lucide-react";
 import { BrandLogo } from "@/components/common/BrandLogo";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -39,16 +38,13 @@ const WEEKDAY_LIST = [
 ];
 
 export const SettingsPage: React.FC = () => {
-  const { language, setLanguage, t, translateDept, translateDesignation, translateWeekday } =
-    useLanguage();
+  const { language, setLanguage, t, translateWeekday } = useLanguage();
   const { theme, setTheme } = useTheme();
   const { showToast } = useToast();
 
   const [settings, setSettings] = useState<AppSettings>(() =>
     settingsService.get()
   );
-  const [newDept, setNewDept] = useState("");
-  const [newDesig, setNewDesig] = useState("");
   const [newShiftName, setNewShiftName] = useState("");
   const [newShiftStart, setNewShiftStart] = useState("14:00");
   const [newShiftEnd, setNewShiftEnd] = useState("22:00");
@@ -73,58 +69,6 @@ export const SettingsPage: React.FC = () => {
       }
     };
     reader.readAsDataURL(file);
-  };
-
-  const handleAddDepartment = () => {
-    const clean = newDept.trim();
-    if (!clean || settings.employee.departments.includes(clean)) return;
-    const updated: AppSettings = {
-      ...settings,
-      employee: {
-        ...settings.employee,
-        departments: [...settings.employee.departments, clean],
-      },
-    };
-    setNewDept("");
-    saveAll(updated);
-  };
-
-  const handleRemoveDepartment = (dept: string) => {
-    if (settings.employee.departments.length <= 1) return;
-    const updated: AppSettings = {
-      ...settings,
-      employee: {
-        ...settings.employee,
-        departments: settings.employee.departments.filter((d) => d !== dept),
-      },
-    };
-    saveAll(updated);
-  };
-
-  const handleAddDesignation = () => {
-    const clean = newDesig.trim();
-    if (!clean || settings.employee.designations.includes(clean)) return;
-    const updated: AppSettings = {
-      ...settings,
-      employee: {
-        ...settings.employee,
-        designations: [...settings.employee.designations, clean],
-      },
-    };
-    setNewDesig("");
-    saveAll(updated);
-  };
-
-  const handleRemoveDesignation = (desig: string) => {
-    if (settings.employee.designations.length <= 1) return;
-    const updated: AppSettings = {
-      ...settings,
-      employee: {
-        ...settings.employee,
-        designations: settings.employee.designations.filter((d) => d !== desig),
-      },
-    };
-    saveAll(updated);
   };
 
   const handleToggleWeekday = (day: string) => {
@@ -177,10 +121,6 @@ export const SettingsPage: React.FC = () => {
             <Building2 className="h-4 w-4 shrink-0" />
             {t.settings.tabs.company}
           </TabsTrigger>
-          <TabsTrigger value="employee" className="px-2.5 text-xs sm:px-4 sm:text-sm">
-            <Users className="h-4 w-4 shrink-0" />
-            {t.settings.tabs.employee}
-          </TabsTrigger>
           <TabsTrigger value="working" className="px-2.5 text-xs sm:px-4 sm:text-sm">
             <Clock className="h-4 w-4 shrink-0" />
             {t.settings.tabs.working}
@@ -189,7 +129,7 @@ export const SettingsPage: React.FC = () => {
             <ShieldCheck className="h-4 w-4 shrink-0" />
             {t.settings.tabs.attendance}
           </TabsTrigger>
-          <TabsTrigger value="application" className="col-span-2 sm:col-span-1 px-2.5 text-xs sm:px-4 sm:text-sm">
+          <TabsTrigger value="application" className="px-2.5 text-xs sm:px-4 sm:text-sm">
             <Settings2 className="h-4 w-4 shrink-0" />
             {t.settings.tabs.application}
           </TabsTrigger>
@@ -299,92 +239,7 @@ export const SettingsPage: React.FC = () => {
           </Card>
         </TabsContent>
 
-        {/* 2. Employee Settings */}
-        <TabsContent value="employee">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>{t.settings.employee.departmentsTitle}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <Input
-                    value={newDept}
-                    onChange={(e) => setNewDept(e.target.value)}
-                    placeholder={t.settings.employee.addDepartmentPlaceholder}
-                  />
-                  <Button type="button" onClick={handleAddDepartment} className="sm:shrink-0">
-                    <Plus className="h-4 w-4" />
-                    {t.settings.employee.addDepartment}
-                  </Button>
-                </div>
-
-                <div className="space-y-2">
-                  {settings.employee.departments.map((dept) => (
-                    <div
-                      key={dept}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2.5"
-                    >
-                      <span className="min-w-0 break-words font-medium">
-                        {translateDept(dept)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveDepartment(dept)}
-                        className="rounded-lg p-1.5 text-destructive hover:bg-destructive/10"
-                        aria-label={t.app.delete}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>{t.settings.employee.designationsTitle}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <Input
-                    value={newDesig}
-                    onChange={(e) => setNewDesig(e.target.value)}
-                    placeholder={t.settings.employee.addDesignationPlaceholder}
-                  />
-                  <Button type="button" onClick={handleAddDesignation} className="sm:shrink-0">
-                    <Plus className="h-4 w-4" />
-                    {t.settings.employee.addDesignation}
-                  </Button>
-                </div>
-
-                <div className="space-y-2">
-                  {settings.employee.designations.map((desig) => (
-                    <div
-                      key={desig}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2.5"
-                    >
-                      <span className="min-w-0 break-words font-medium">
-                        {translateDesignation(desig)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveDesignation(desig)}
-                        className="rounded-lg p-1.5 text-destructive hover:bg-destructive/10"
-                        aria-label={t.app.delete}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
-
-        {/* 3. Working Settings */}
+        {/* 2. Working Settings */}
         <TabsContent value="working">
           <Card>
             <CardHeader>

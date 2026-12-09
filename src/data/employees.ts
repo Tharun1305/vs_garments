@@ -79,80 +79,27 @@ const LOCALITIES = [
   "Perumanallur, Tiruppur",
 ];
 
-function getRoleProfile(rNo: number): {
-  department: string;
-  designation: string;
-  salary: number;
-} {
-  if (rNo === 1) {
-    return {
-      department: "Stitching",
-      designation: "Line Supervisor",
-      salary: 22000,
-    };
-  }
-  if (rNo === 54) {
-    return {
-      department: "Cutting",
-      designation: "Cutting Master",
-      salary: 26000,
-    };
-  }
-  if (rNo === 60) {
-    return {
-      department: "Stitching",
-      designation: "Senior Tailor",
-      salary: 19500,
-    };
-  }
-  if (rNo === 64 || rNo === 65) {
-    return {
-      department: "Administration",
-      designation: "Admin / HR Staff",
-      salary: rNo === 64 ? 21000 : 18500,
-    };
-  }
+function getInitialSalary(rNo: number): number {
+  if (rNo === 1) return 22000;
+  if (rNo === 54) return 26000;
+  if (rNo === 60) return 19500;
+  if (rNo === 64 || rNo === 65) return rNo === 64 ? 21000 : 18500;
   if (rNo >= 55 && rNo <= 59) {
-    return {
-      department: "Cutting",
-      designation: rNo === 55 ? "Cutting Master" : "Cutting Helper",
-      salary: rNo === 55 ? 21000 : 13500 + (rNo % 3) * 500,
-    };
+    return rNo === 55 ? 21000 : 13500 + (rNo % 3) * 500;
   }
   if (rNo >= 61 && rNo <= 63) {
-    return {
-      department: "Warehouse",
-      designation: "Warehouse Helper",
-      salary: 14000 + (rNo % 3) * 750,
-    };
+    return 14000 + (rNo % 3) * 750;
   }
   if (rNo >= 45 && rNo <= 53) {
-    return {
-      department: "Finishing",
-      designation: "Ironing & Finishing",
-      salary: 13000 + (rNo % 4) * 500,
-    };
+    return 13000 + (rNo % 4) * 500;
   }
   if (rNo >= 37 && rNo <= 44) {
-    return {
-      department: "Quality Control",
-      designation: "Quality Checker",
-      salary: 15000 + (rNo % 4) * 500,
-    };
+    return 15000 + (rNo % 4) * 500;
   }
   if (rNo >= 31 && rNo <= 36) {
-    return {
-      department: "Packing",
-      designation: "Packing Staff",
-      salary: 12500 + (rNo % 3) * 500,
-    };
+    return 12500 + (rNo % 3) * 500;
   }
-  // R.No 2..30 -> Stitching operators
-  return {
-    department: "Stitching",
-    designation: rNo % 7 === 0 ? "Senior Tailor" : "Tailor / Sewing Operator",
-    salary: rNo % 7 === 0 ? 17500 : 14000 + (rNo % 5) * 500,
-  };
+  return rNo % 7 === 0 ? 17500 : 14000 + (rNo % 5) * 500;
 }
 
 function getJoiningDate(rNo: number): string {
@@ -167,7 +114,7 @@ export const INITIAL_EMPLOYEES: Employee[] = RAW_ROSTER.map(({ rNo, name }) => {
   const biometricId = `BIO-${1000 + rNo}`;
   const phoneSuffix = String(40100 + rNo * 137).padStart(5, "0").slice(0, 5);
   const phonePrefix = rNo % 2 === 0 ? "98422" : "97894";
-  const role = getRoleProfile(rNo);
+  const salary = getInitialSalary(rNo);
   const status = "Active" as const;
 
   return {
@@ -176,11 +123,9 @@ export const INITIAL_EMPLOYEES: Employee[] = RAW_ROSTER.map(({ rNo, name }) => {
     fullName: name,
     phone: `${phonePrefix}${phoneSuffix}`,
     address: `${12 + rNo}, ${LOCALITIES[rNo % LOCALITIES.length]}`,
-    department: role.department,
-    designation: role.designation,
     joiningDate: getJoiningDate(rNo),
     biometricId,
-    monthlySalary: role.salary,
+    monthlySalary: salary,
     status,
     shift: "General Shift (09:00 - 18:00)",
     leaveBalance: {

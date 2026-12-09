@@ -17,8 +17,6 @@ export interface Employee {
   photo?: string;
   phone: string;
   address: string;
-  department: string;
-  designation: string;
   joiningDate: string; // YYYY-MM-DD
   biometricId: string;
   monthlySalary: number;
@@ -171,10 +169,6 @@ export interface AppSettings {
     logo: string;
     address: string;
     phone: string;
-  };
-  employee: {
-    departments: string[];
-    designations: string[];
   };
   working: {
     startTime: string;

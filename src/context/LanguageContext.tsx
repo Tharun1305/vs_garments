@@ -49,8 +49,6 @@ export interface LanguageContextValue {
   setLanguage: (lang: Language) => void;
   toggleLanguage: () => void;
   t: CallableTranslator;
-  translateDept: (dept: string) => string;
-  translateDesignation: (designation: string) => string;
   translateWeekday: (day: string) => string;
   translateName: (name: string, customTa?: string) => string;
   translateAddress: (address: string) => string;
@@ -117,22 +115,6 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({
     return Object.assign(fn, dict) as CallableTranslator;
   }, [language, formatText]);
 
-  const translateDept = useCallback(
-    (dept: string) => {
-      const map = t.departments as Record<string, string>;
-      return map[dept] || dept;
-    },
-    [t]
-  );
-
-  const translateDesignation = useCallback(
-    (designation: string) => {
-      const map = t.designations as Record<string, string>;
-      return map[designation] || designation;
-    },
-    [t]
-  );
-
   const translateWeekday = useCallback(
     (day: string) => {
       const map = t.weekdays as Record<string, string>;
@@ -163,8 +145,6 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({
       setLanguage,
       toggleLanguage,
       t,
-      translateDept,
-      translateDesignation,
       translateWeekday,
       translateName,
       translateAddress,
@@ -176,8 +156,6 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({
       setLanguage,
       toggleLanguage,
       t,
-      translateDept,
-      translateDesignation,
       translateWeekday,
       translateName,
       translateAddress,

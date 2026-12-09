@@ -46,7 +46,7 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
   onToggleCollapse,
   onOpenMobileMenu,
 }) => {
-  const { language, setLanguage, t, translateDept, translateName } = useLanguage();
+  const { language, setLanguage, t, translateName } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const { signOut } = useAuth();
   const location = useLocation();
@@ -234,7 +234,7 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
                       {translateName(emp.fullName, emp.fullNameTa)}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {emp.id} • {translateDept(emp.department)}
+                      {emp.id}
                     </p>
                   </div>
                 </button>
@@ -478,7 +478,7 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
                       {translateName(emp.fullName, emp.fullNameTa)}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {emp.id} • {translateDept(emp.department)}
+                      {emp.id}
                     </p>
                   </div>
                 </button>
