@@ -29,6 +29,8 @@ export const env = {
   nodeEnv: process.env.NODE_ENV || "development",
   frontendOrigin: process.env.FRONTEND_ORIGIN || "http://localhost:5173",
   databaseUrl: process.env.DATABASE_URL || "",
+  mongodbUri:
+    process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/vs_garments_hrms",
   jwtSecret: process.env.JWT_SECRET || "dev-only-jwt-secret-change-in-prod",
   adminUsername: process.env.ADMIN_USERNAME || "admin",
   adminPassword: process.env.ADMIN_PASSWORD || "admin123",

@@ -62,29 +62,44 @@ export function generateAttendanceForDate(
         source = "Biometric";
         notes = "Missing biometric check-out punch";
       } else if (idx === 14 || idx === 38) {
-        // Evening shift only (Shift 2: <= 5:30 PM in & >= 8:30 PM out => ₹130)
-        checkIn = idx === 14 ? "17:25" : "17:30";
-        checkOut = idx === 14 ? "20:45" : "21:00";
+        // Late check-in (does not satisfy <= 9:00 AM rule -> Pending Verification)
+        checkIn = idx === 14 ? "09:18" : "09:25";
+        checkOut = idx === 14 ? "18:10" : "18:30";
         source = "Biometric";
-        notes = "Evening shift";
+        notes = "Late check-in pending admin verification";
       } else if (idx === 1 || idx % 6 === 0) {
-        // Both shifts completed (Shift 1 + Shift 2 => ₹550)
+        // Full Day (>= 8:30 PM out => ₹550)
         checkIn = idx === 1 ? "09:00" : "08:45";
         checkOut = "20:35";
         source = "Biometric";
-        notes = "Day + Evening shift";
+        notes = "Full Day";
       } else if (idx === 11 || idx === 22) {
         checkIn = "09:22";
         checkOut = "18:10";
         source = "Biometric";
+        notes = "Late check-in pending verification";
       } else {
-        // Day shift only (Shift 1: <= 9:00 AM in & >= 5:30 PM out => ₹420)
+        // Day Shift (<= 9:00 AM in & 5:30 PM - 8:29 PM out => ₹420)
         const minOffset = seed % 14;
         checkIn = `08:${String(45 + minOffset).padStart(2, "0")}`;
         checkOut = `17:${String(35 + (seed % 25)).padStart(2, "0")}`;
       }
     } else {
-      if (seed % 23 === 0) {
+      const dayOfWeek = new Date(dateISO).getDay();
+      if (dayOfWeek === 0) {
+        // Sunday work: selected staff work Sunday, others are off (₹0)
+        if (idx % 4 === 0) {
+          checkIn = "08:50";
+          checkOut = idx % 8 === 0 ? "20:35" : "18:05";
+          notes = "Sunday shift";
+        } else {
+          status = "Absent";
+          checkIn = "";
+          checkOut = "";
+          source = "Manual";
+          notes = "Weekly off";
+        }
+      } else if (seed % 23 === 0) {
         status = "Absent";
         checkIn = "";
         checkOut = "";
@@ -99,15 +114,15 @@ export function generateAttendanceForDate(
         checkIn = "09:00";
         checkOut = "13:30";
       } else if (seed % 11 === 0) {
-        // Evening shift only (₹130)
-        checkIn = "17:25";
-        checkOut = "20:45";
+        // Pending verification (late arrival)
+        checkIn = "09:20";
+        checkOut = "18:15";
       } else if (seed % 5 === 0) {
-        // Both shifts (₹550)
+        // Full Day (₹550)
         checkIn = "08:50";
         checkOut = "20:35";
       } else {
-        // Morning shift (₹420)
+        // Day Shift (₹420)
         checkIn = "08:48";
         checkOut = "18:05";
       }
@@ -150,11 +165,9 @@ export function generateInitialAttendance(
 ): AttendanceRecord[] {
   const records: AttendanceRecord[] = [];
 
-  // Generate 14 days back up to today (skipping Sundays)
+  // Generate 14 days back up to today (including Sunday work)
   for (let offset = -14; offset <= 0; offset++) {
     const dateISO = getRelativeDateISO(offset);
-    const dayOfWeek = new Date(dateISO).getDay();
-    if (dayOfWeek === 0 && offset !== 0) continue;
     records.push(...generateAttendanceForDate(employees, dateISO, offset));
   }
 

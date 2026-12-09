@@ -1,11 +1,11 @@
 import React, { Suspense, lazy, useCallback, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  AlertTriangle,
   BarChart3,
   CalendarCheck,
   CalendarCheck2,
   Fingerprint,
+  History,
   IndianRupee,
   Phone,
   RefreshCw,
@@ -24,6 +24,17 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { AlertsVerificationCard } from "@/pages/Dashboard/AlertsVerificationCard";
+import { WeeklySalaryCard } from "@/pages/Dashboard/WeeklySalaryCard";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useTheme } from "@/hooks/useTheme";
@@ -31,13 +42,16 @@ import { useToast } from "@/hooks/useToast";
 import { attendanceService } from "@/services/attendanceService";
 import { biometricService } from "@/services/biometricService";
 import { employeeService } from "@/services/employeeService";
+import { weeklySalaryService } from "@/services/weeklySalaryService";
 import type { AttendanceRecord } from "@/types";
+import { exportToCSV } from "@/utils/csvExporter";
 import {
   formatCurrencyINR,
   formatDateDDMMYYYY,
   formatDateTimeDDMMYYYY,
   getTodayISO,
 } from "@/utils/dateFormatter";
+import { matchesNameSearch } from "@/utils/tamilNames";
 
 const AttendanceTrendChart = lazy(
   () => import("@/pages/Dashboard/AttendanceTrendChart")
@@ -66,6 +80,9 @@ export const DashboardPage: React.FC = () => {
   const [editingAttendance, setEditingAttendance] =
     useState<AttendanceRecord | null>(null);
   const [syncingDeviceId, setSyncingDeviceId] = useState<string | null>(null);
+  const [selectedWeekStart, setSelectedWeekStart] = useState<string>("");
+  const [weeklySearch, setWeeklySearch] = useState<string>("");
+  const [dailySalarySearch, setDailySalarySearch] = useState<string>("");
 
   const today = getTodayISO();
 
@@ -84,17 +101,19 @@ export const DashboardPage: React.FC = () => {
     );
     const absentRecords = todayAttendance.filter((r) => r.status === "Absent");
     const missingPunchRecords = todayAttendance.filter((r) => r.missingPunch);
+    const pendingVerificationRecords = todayAttendance.filter(
+      (r) => r.pendingVerification && !r.missingPunch
+    );
     const primaryDevice = devices[0] || null;
+    const weeklyData = weeklySalaryService.syncAndGetAll();
 
     let todayPayable = 0;
-    let shift1Count = 0;
-    let shift2Count = 0;
-    let bothShiftsCount = 0;
+    let dayShiftCount = 0;
+    let fullDayCount = 0;
     for (const r of todayAttendance) {
       todayPayable += r.dailyWage || 0;
-      if (r.shiftBreakdown === "Both") bothShiftsCount += 1;
-      else if (r.shiftBreakdown === "Shift 1") shift1Count += 1;
-      else if (r.shiftBreakdown === "Shift 2") shift2Count += 1;
+      if (r.shiftBreakdown === "Both") fullDayCount += 1;
+      else if (r.shiftBreakdown === "Shift 1") dayShiftCount += 1;
     }
 
     const empMap = new Map(employees.map((e) => [e.id, e]));
@@ -146,10 +165,18 @@ export const DashboardPage: React.FC = () => {
       missingPunchList: missingPunchRecords
         .map((r) => ({ record: r, employee: empMap.get(r.employeeId) }))
         .filter((x) => Boolean(x.employee)),
+      pendingVerificationList: pendingVerificationRecords
+        .map((r) => ({ record: r, employee: empMap.get(r.employeeId) }))
+        .filter((x) => Boolean(x.employee)),
+      todayAttendanceRows: activeEmployees.map((emp) => ({
+        employee: emp,
+        record: todayAttendance.find((r) => r.employeeId === emp.id) || null,
+      })),
+      weeklyData,
       todayPayable,
-      shift1Count,
-      shift2Count,
-      bothShiftsCount,
+      dayShiftCount,
+      fullDayCount,
+      pendingVerificationCount: pendingVerificationRecords.length,
       recentCheckins: presentRecords
         .slice(0, 5)
         .map((r) => ({ record: r, employee: empMap.get(r.employeeId) }))
@@ -207,6 +234,76 @@ export const DashboardPage: React.FC = () => {
     [data.devices, formatText, showToast, t.biometric.toast.syncDisconnected, t.biometric.toast.syncSuccess]
   );
 
+  const handleQuickVerifyWage = useCallback(
+    (employeeId: string, date: string, approvedWage: number) => {
+      attendanceService.verifyRecord(employeeId, date, approvedWage);
+      const { allWeeks } = weeklySalaryService.syncAndGetAll();
+      void weeklySalaryService.persistToBackend(
+        attendanceService.getAll(),
+        allWeeks
+      );
+      showToast(t.attendance.toast.updated, "success");
+      setRefreshTick((v) => v + 1);
+    },
+    [showToast, t.attendance.toast.updated]
+  );
+
+  const activeWeekReport = useMemo(() => {
+    const target = selectedWeekStart || data.weeklyData.currentWeek.weekStart;
+    return (
+      data.weeklyData.allWeeks.find((w) => w.weekStart === target) ||
+      data.weeklyData.currentWeek
+    );
+  }, [selectedWeekStart, data.weeklyData]);
+
+  const filteredWeeklyRows = useMemo(() => {
+    const q = weeklySearch.trim().toLowerCase();
+    if (!q) return activeWeekReport.employees;
+    return activeWeekReport.employees.filter(
+      (row) =>
+        matchesNameSearch(row.employeeName, q, row.employeeNameTa) ||
+        row.employeeId.toLowerCase().includes(q)
+    );
+  }, [activeWeekReport, weeklySearch]);
+
+  const filteredDailySalaryRows = useMemo(() => {
+    const q = dailySalarySearch.trim().toLowerCase();
+    if (!q) return data.todayAttendanceRows;
+    return data.todayAttendanceRows.filter(
+      ({ employee }) =>
+        matchesNameSearch(employee.fullName, q, employee.fullNameTa) ||
+        employee.id.toLowerCase().includes(q)
+    );
+  }, [data.todayAttendanceRows, dailySalarySearch]);
+
+  const handleDownloadWeeklyReport = () => {
+    exportToCSV(
+      `weekly-salary-${activeWeekReport.weekStart}-to-${activeWeekReport.weekEnd}`,
+      [
+        t.employees.table.employeeId,
+        t.employees.table.name,
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun",
+        t.dashboard.shift1CountLabel,
+        t.dashboard.bothShiftsCountLabel,
+        t.reports.summary.totalSalary,
+      ],
+      activeWeekReport.employees.map((row) => [
+        row.employeeId,
+        translateName(row.employeeName, row.employeeNameTa),
+        ...row.days.map((d) => d.dailyWage),
+        row.dayShiftDays,
+        row.fullDayDays,
+        row.weeklyTotal,
+      ])
+    );
+  };
+
   const summaryCards = [
     {
       title: t.dashboard.totalEmployees,
@@ -241,6 +338,14 @@ export const DashboardPage: React.FC = () => {
       to: "/reports",
     },
     {
+      title: t.dashboard.currentWeekPayable,
+      value: formatCurrencyINR(data.weeklyData.currentWeek.totalPayable),
+      hint: `${formatDateDDMMYYYY(data.weeklyData.currentWeek.weekStart)} – ${formatDateDDMMYYYY(data.weeklyData.currentWeek.weekEnd)}`,
+      icon: History,
+      iconClass: "border border-border bg-muted text-emerald-600 dark:text-emerald-400",
+      to: "/reports",
+    },
+    {
       title: t.dashboard.biometricOnline,
       value: data.primaryDevice
         ? t.biometric.statuses[data.primaryDevice.status]
@@ -260,8 +365,8 @@ export const DashboardPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader title={t.dashboard.title} />
 
-      {/* Five KPI Cards (1-col <412px, 2-col 412px+, 5-col xl+) */}
-      <div className="grid grid-cols-1 min-[412px]:grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-5">
+      {/* Six KPI Cards (1-col <412px, 2-col 412px+, 3-col lg+, 6-col 2xl+) */}
+      <div className="grid grid-cols-1 min-[412px]:grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-6">
         {summaryCards.map((card) => {
           const Icon = card.icon;
           return (
@@ -360,7 +465,7 @@ export const DashboardPage: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* Today's Shift Wage Breakdown & Missing Biometric Punch Alerts */}
+      {/* Today's Two-Punch Wage Breakdown & Pending Verification / Missing Punch Alerts */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card className="min-w-0">
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
@@ -378,15 +483,7 @@ export const DashboardPage: React.FC = () => {
                 {t.dashboard.shift1CountLabel}
               </p>
               <p className="mt-1 text-xl font-bold text-foreground tabular-nums">
-                {data.shift1Count}
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-muted/30 p-3 text-center">
-              <p className="text-xs font-medium text-muted-foreground">
-                {t.dashboard.shift2CountLabel}
-              </p>
-              <p className="mt-1 text-xl font-bold text-foreground tabular-nums">
-                {data.shift2Count}
+                {data.dayShiftCount}
               </p>
             </div>
             <div className="rounded-lg border border-border bg-muted/30 p-3 text-center">
@@ -394,81 +491,122 @@ export const DashboardPage: React.FC = () => {
                 {t.dashboard.bothShiftsCountLabel}
               </p>
               <p className="mt-1 text-xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {data.bothShiftsCount}
+                {data.fullDayCount}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-muted/30 p-3 text-center">
+              <p className="text-xs font-medium text-muted-foreground">
+                {t.dashboard.pendingVerificationLabel}
+              </p>
+              <p className="mt-1 text-xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                {data.pendingVerificationCount}
               </p>
             </div>
           </CardContent>
         </Card>
 
-        <Card
-          className={
-            data.missingPunchList.length > 0
-              ? "min-w-0 border-amber-500/40"
-              : "min-w-0"
-          }
-        >
-          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
-            <CardTitle className="flex items-center gap-2 text-base font-bold">
-              <AlertTriangle
-                className={
-                  data.missingPunchList.length > 0
-                    ? "h-4 w-4 text-amber-500"
-                    : "h-4 w-4 text-muted-foreground"
-                }
-              />
-              <span>{t.dashboard.missingPunchAlerts}</span>
-            </CardTitle>
-            <Badge
-              variant={
-                data.missingPunchList.length > 0 ? "warning" : "secondary"
-              }
-            >
-              {data.missingPunchList.length}
-            </Badge>
-          </CardHeader>
-          <CardContent className="space-y-2.5">
-            {data.missingPunchList.length === 0 ? (
-              <p className="rounded-lg border border-border bg-muted/30 px-3 py-4 text-center text-sm text-muted-foreground">
-                {t.dashboard.noMissingPunches}
-              </p>
-            ) : (
-              data.missingPunchList.map(({ record, employee }) =>
-                employee ? (
-                  <div
-                    key={record.id}
-                    className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words text-sm font-bold text-foreground">
-                        {translateName(employee.fullName, employee.fullNameTa)} ({employee.id})
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {t.attendance.table.checkIn}:{" "}
-                        <strong>{record.checkIn || "-"}</strong> •{" "}
-                        {t.attendance.table.checkOut}:{" "}
-                        <strong className="text-amber-600 dark:text-amber-400">
-                          {record.checkOut || "-"}
-                        </strong>
-                      </p>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 px-2.5 text-xs"
-                      onClick={() => {
-                        setEditingAttendance(record);
-                        setMarkAttOpen(true);
-                      }}
-                    >
-                      {t.dashboard.fixPunch}
-                    </Button>
-                  </div>
-                ) : null
-              )
-            )}
-          </CardContent>
-        </Card>
+        <AlertsVerificationCard
+          missingPunchList={data.missingPunchList}
+          pendingVerificationList={data.pendingVerificationList}
+          onEditRecord={(record) => {
+            setEditingAttendance(record);
+            setMarkAttOpen(true);
+          }}
+          onQuickVerifyWage={handleQuickVerifyWage}
+        />
       </div>
+
+      {/* Weekly Salary Tracker (Monday to Sunday + Previous Week History + Downloadable Report) */}
+      <WeeklySalaryCard
+        allWeeks={data.weeklyData.allWeeks}
+        activeWeekReport={activeWeekReport}
+        filteredRows={filteredWeeklyRows}
+        weeklySearch={weeklySearch}
+        onSelectWeek={setSelectedWeekStart}
+        onSearchChange={setWeeklySearch}
+        onDownloadCsv={handleDownloadWeeklyReport}
+      />
+
+      {/* Today's Employee Attendance & Daily Salary */}
+      <Card className="min-w-0 overflow-hidden">
+        <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pb-3">
+          <CardTitle className="flex items-center gap-2 text-base font-bold">
+            <UserCheck className="h-4 w-4 text-muted-foreground" />
+            <span>{t.dashboard.todayEmployeeSalaryTitle}</span>
+          </CardTitle>
+          <div className="flex items-center gap-2">
+            <Input
+              value={dailySalarySearch}
+              onChange={(e) => setDailySalarySearch(e.target.value)}
+              placeholder={t.app.searchPlaceholder}
+              className="h-8 w-44 text-xs"
+            />
+            <Link
+              to="/attendance"
+              className="shrink-0 whitespace-nowrap text-xs font-semibold text-primary hover:underline"
+            >
+              {t.dashboard.viewAll}
+            </Link>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0 sm:px-6 sm:pb-4">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t.employees.table.employeeId}</TableHead>
+                  <TableHead>{t.employees.table.name}</TableHead>
+                  <TableHead>{t.attendance.table.checkIn}</TableHead>
+                  <TableHead>{t.attendance.table.checkOut}</TableHead>
+                  <TableHead>{t.attendance.table.status}</TableHead>
+                  <TableHead className="text-right">
+                    {t.attendance.table.shiftWage}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredDailySalaryRows.slice(0, 8).map(({ employee, record }) => (
+                  <TableRow key={employee.id}>
+                    <TableCell className="font-semibold text-primary">
+                      {employee.id}
+                    </TableCell>
+                    <TableCell className="font-medium">
+                      {translateName(employee.fullName, employee.fullNameTa)}
+                    </TableCell>
+                    <TableCell>{record?.checkIn || "-"}</TableCell>
+                    <TableCell>{record?.checkOut || "-"}</TableCell>
+                    <TableCell>
+                      {record ? (
+                        <AttendanceStatusBadge status={record.status} />
+                      ) : (
+                        <Badge variant="outline">--</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right font-bold tabular-nums">
+                      {record ? (
+                        <span
+                          className={
+                            record.pendingVerification
+                              ? "text-amber-600 dark:text-amber-400"
+                              : (record.dailyWage || 0) >= 550
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-[#3478F6]"
+                          }
+                        >
+                          {t.attendance.shifts[record.shiftBreakdown || "None"]} •{" "}
+                          {formatCurrencyINR(record.dailyWage || 0)}
+                        </span>
+                      ) : (
+                        "-"
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Main Section: 7-Day Attendance Chart & Biometric Device Status */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[13fr_7fr]">

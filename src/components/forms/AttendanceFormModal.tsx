@@ -20,6 +20,7 @@ import { useLanguage } from "@/hooks/useLanguage";
 import { useToast } from "@/hooks/useToast";
 import { attendanceService } from "@/services/attendanceService";
 import { settingsService } from "@/services/settingsService";
+import { weeklySalaryService } from "@/services/weeklySalaryService";
 import type { AttendanceRecord, Employee } from "@/types";
 import {
   calculateWorkingHours,
@@ -51,6 +52,7 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
   const { showToast } = useToast();
   const settings = settingsService.get();
   const [adminConfirmed, setAdminConfirmed] = useState(false);
+  const [overrideWage, setOverrideWage] = useState<string>("auto");
 
   const schema = useMemo(
     () =>
@@ -102,6 +104,12 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setAdminConfirmed(false);
+    setOverrideWage(
+      editingRecord?.verificationStatus === "Verified" &&
+        editingRecord.approvedWage !== undefined
+        ? String(editingRecord.approvedWage)
+        : "auto"
+    );
     if (editingRecord) {
       reset({
         employeeId: editingRecord.employeeId,
@@ -162,13 +170,29 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
         showTimes ? watchedIn : "",
         showTimes ? watchedOut : "",
         watchedStatus,
-        settings.salary.shiftWageRules
+        settings.salary.shiftWageRules,
+        overrideWage !== "auto"
+          ? {
+              verificationStatus: "Verified",
+              approvedWage: Number(overrideWage),
+            }
+          : undefined
       ),
-    [showTimes, watchedIn, watchedOut, watchedStatus, settings.salary.shiftWageRules]
+    [
+      showTimes,
+      watchedIn,
+      watchedOut,
+      watchedStatus,
+      settings.salary.shiftWageRules,
+      overrideWage,
+    ]
   );
 
   const requiresAdminConfirm = Boolean(
-    editingRecord && (editingRecord.source === "Biometric" || editingRecord.missingPunch)
+    editingRecord &&
+      (editingRecord.source === "Biometric" ||
+        editingRecord.missingPunch ||
+        editingRecord.pendingVerification)
   );
 
   const onSubmit = (values: FormValues) => {
@@ -185,7 +209,15 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
       source: values.source,
       notes: values.notes,
       correctedByAdmin: Boolean(editingRecord) || values.source === "Manual",
+      verificationStatus: overrideWage !== "auto" ? "Verified" : undefined,
+      approvedWage:
+        overrideWage !== "auto" ? Number(overrideWage) : undefined,
     });
+    const { allWeeks } = weeklySalaryService.syncAndGetAll();
+    void weeklySalaryService.persistToBackend(
+      attendanceService.getAll(),
+      allWeeks
+    );
     showToast(
       editingRecord ? t.attendance.toast.updated : t.attendance.toast.saved,
       "success"
@@ -298,6 +330,33 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
                 <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-700 dark:text-amber-300">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{t.attendance.form.missingPunchWarning}</span>
+                </div>
+              )}
+
+              {(previewWage.pendingVerification || editingRecord?.pendingVerification || overrideWage !== "auto") && (
+                <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+                  <Label htmlFor="att-verify-wage" className="text-xs">
+                    {t.attendance.form.adminVerifyWageLabel}
+                  </Label>
+                  <Select
+                    id="att-verify-wage"
+                    value={overrideWage}
+                    onChange={(e) => setOverrideWage(e.target.value)}
+                    className="h-9 text-xs"
+                  >
+                    <option value="auto">
+                      {t.attendance.form.autoCalculateRule}
+                    </option>
+                    <option value="420">
+                      {t.attendance.form.approveDayShift}
+                    </option>
+                    <option value="550">
+                      {t.attendance.form.approveFullDay}
+                    </option>
+                    <option value="0">
+                      {t.attendance.form.approveZero}
+                    </option>
+                  </Select>
                 </div>
               )}
             </div>

@@ -17,6 +17,43 @@ export function getRelativeDateISO(offsetDays: number): string {
   return `${y}-${m}-${d}`;
 }
 
+export function formatLocalDateISO(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function parseISODateLocal(dateISO: string): Date {
+  const [y, m, d] = dateISO.slice(0, 10).split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+export function getMondayOfWeekISO(dateISO: string): string {
+  const dt = parseISODateLocal(dateISO);
+  const day = dt.getDay(); // 0 (Sun) .. 6 (Sat)
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  dt.setDate(dt.getDate() + diffToMon);
+  return formatLocalDateISO(dt);
+}
+
+export function getSundayOfWeekISO(dateISO: string): string {
+  const mon = parseISODateLocal(getMondayOfWeekISO(dateISO));
+  mon.setDate(mon.getDate() + 6);
+  return formatLocalDateISO(mon);
+}
+
+export function getWeekDatesISO(weekStartMondayISO: string): string[] {
+  const mon = parseISODateLocal(weekStartMondayISO);
+  const result: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(mon);
+    d.setDate(mon.getDate() + i);
+    result.push(formatLocalDateISO(d));
+  }
+  return result;
+}
+
 /**
  * Formats YYYY-MM-DD into DD-MM-YYYY per Indian business standard.
  */

@@ -3,6 +3,14 @@ import { Router } from "express";
 import { z } from "zod";
 import { db } from "../config/database.js";
 import {
+  getBiometricStoreStatus,
+  getWeeklyReportsFromStore,
+  parseEsslRawText,
+  processAndStoreEsslPunches,
+  syncStateToStore,
+  verifyAndRecalculateAttendance,
+} from "../services/esslSyncService.js";
+import {
   DEFAULT_SHIFT_WAGE_RULES,
   calculateDailyWagesFromPunches,
 } from "../services/wageCalculator.js";
@@ -54,6 +62,15 @@ biometricRouter.get("/network-info", (_req, res) => {
   });
 });
 
+biometricRouter.get("/status", async (_req, res, next) => {
+  try {
+    const status = await getBiometricStoreStatus();
+    res.json(status);
+  } catch (err) {
+    next(err);
+  }
+});
+
 const calculateWagesSchema = z.object({
   punches: z
     .array(
@@ -69,15 +86,15 @@ const calculateWagesSchema = z.object({
 biometricRouter.get("/wage-rules", (_req, res) => {
   res.json({
     currency: "INR",
-    mode: "shift-based",
+    mode: "two-punch-strict",
     rules: DEFAULT_SHIFT_WAGE_RULES,
     examples: [
-      { checkIn: "08:45", checkOut: "17:30", dailyWage: 420 },
-      { checkIn: "08:30", checkOut: "18:00", dailyWage: 420 },
-      { checkIn: "17:30", checkOut: "20:30", dailyWage: 130 },
-      { checkIn: "17:30", checkOut: "21:00", dailyWage: 130 },
-      { checkIn: "08:45", checkOut: "20:30", dailyWage: 550 },
-      { checkIn: "09:00", checkOut: "20:30", dailyWage: 550 },
+      { checkIn: "08:30", checkOut: "17:30", dailyWage: 420, label: "Day Shift" },
+      { checkIn: "08:45", checkOut: "18:00", dailyWage: 420, label: "Day Shift" },
+      { checkIn: "09:00", checkOut: "20:00", dailyWage: 420, label: "Day Shift" },
+      { checkIn: "08:30", checkOut: "20:30", dailyWage: 550, label: "Full Day" },
+      { checkIn: "08:45", checkOut: "21:00", dailyWage: 550, label: "Full Day" },
+      { checkIn: "09:00", checkOut: "22:00", dailyWage: 550, label: "Full Day" },
     ],
   });
 });
@@ -94,9 +111,10 @@ biometricRouter.post("/calculate-wages", async (req, res, next) => {
     }
 
     const calculated = calculateDailyWagesFromPunches(parsed.data.punches);
+    const { backend } = await processAndStoreEsslPunches(parsed.data.punches);
+
     const pool = db.getPool();
     let persistedToPostgres = false;
-
     if (pool) {
       for (const row of calculated) {
         await pool.query(
@@ -137,9 +155,126 @@ biometricRouter.post("/calculate-wages", async (req, res, next) => {
       count: calculated.length,
       totalPayable,
       missingPunchCount: calculated.filter((r) => r.missingPunch).length,
+      pendingVerificationCount: calculated.filter((r) => r.pendingVerification)
+        .length,
       persistedToPostgres,
+      storageBackend: backend,
       records: calculated,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * eSSL ADMS / Push Attendance Endpoint & Raw Export Log Importer
+ * Accepts either plain text eSSL ADMS/DAT/CSV lines or JSON { rawText, deviceId }.
+ */
+biometricRouter.post("/import-logs", async (req, res, next) => {
+  try {
+    const rawText =
+      typeof req.body === "string"
+        ? req.body
+        : typeof req.body?.rawText === "string"
+          ? req.body.rawText
+          : "";
+    const deviceId =
+      typeof req.body?.deviceId === "string" ? req.body.deviceId : "ESSL-VSG-01";
+
+    const punches = parseEsslRawText(rawText);
+    if (punches.length === 0) {
+      res.status(400).json({
+        error:
+          "No valid attendance punches found. Expected lines like: VSG001,2026-12-09 08:45:00",
+      });
+      return;
+    }
+
+    const { processed, backend } = await processAndStoreEsslPunches(
+      punches,
+      deviceId
+    );
+    res.json({
+      importedPunches: punches.length,
+      processedDays: processed.length,
+      storageBackend: backend,
+      records: processed,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * eSSL ADMS iClock Push Receiver (standard GET handshake + POST ATTLOG)
+ */
+biometricRouter.get("/iclock/cdata", (_req, res) => {
+  res.type("text/plain").send("OK");
+});
+
+biometricRouter.post("/iclock/cdata", async (req, res, next) => {
+  try {
+    const rawText = typeof req.body === "string" ? req.body : "";
+    const sn =
+      typeof req.query.SN === "string" ? req.query.SN : "ESSL-ADMS-01";
+    const punches = parseEsslRawText(rawText);
+    if (punches.length > 0) {
+      await processAndStoreEsslPunches(punches, sn);
+    }
+    res.type("text/plain").send(`OK: ${punches.length}`);
+  } catch (err) {
+    next(err);
+  }
+});
+
+biometricRouter.post("/sync-state", async (req, res, next) => {
+  try {
+    const attendanceRecords = Array.isArray(req.body?.attendanceRecords)
+      ? req.body.attendanceRecords
+      : [];
+    const weeklyReports = Array.isArray(req.body?.weeklyReports)
+      ? req.body.weeklyReports
+      : [];
+    const result = await syncStateToStore(attendanceRecords, weeklyReports);
+    res.json({
+      ok: true,
+      ...result,
+      syncedAttendance: attendanceRecords.length,
+      syncedWeeklyReports: weeklyReports.length,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+biometricRouter.get("/weekly-reports", async (_req, res, next) => {
+  try {
+    const data = await getWeeklyReportsFromStore();
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const verifySchema = z.object({
+  employeeId: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  checkIn: z.string().optional(),
+  checkOut: z.string().optional(),
+  status: z.string().optional(),
+  approvedWage: z.number().min(0).max(5000).optional(),
+  notes: z.string().optional(),
+});
+
+biometricRouter.post("/verify-attendance", async (req, res, next) => {
+  try {
+    const parsed = verifySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid verification payload" });
+      return;
+    }
+    const result = await verifyAndRecalculateAttendance(parsed.data);
+    res.json(result);
   } catch (err) {
     next(err);
   }

@@ -73,6 +73,9 @@ CREATE TABLE IF NOT EXISTS attendance_wages (
   shift2_pay INTEGER NOT NULL DEFAULT 0,
   daily_wage INTEGER NOT NULL DEFAULT 0,
   missing_punch BOOLEAN NOT NULL DEFAULT FALSE,
+  pending_verification BOOLEAN NOT NULL DEFAULT FALSE,
+  verification_status VARCHAR(20) NOT NULL DEFAULT 'Verified',
+  approved_wage INTEGER,
   corrected_by_admin BOOLEAN NOT NULL DEFAULT FALSE,
   notes TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -81,3 +84,16 @@ CREATE TABLE IF NOT EXISTS attendance_wages (
 
 CREATE INDEX IF NOT EXISTS idx_attendance_wages_date
   ON attendance_wages (work_date);
+
+CREATE TABLE IF NOT EXISTS weekly_salary_reports (
+  id SERIAL PRIMARY KEY,
+  week_start DATE NOT NULL UNIQUE,
+  week_end DATE NOT NULL,
+  total_payable INTEGER NOT NULL DEFAULT 0,
+  total_day_shifts INTEGER NOT NULL DEFAULT 0,
+  total_full_days INTEGER NOT NULL DEFAULT 0,
+  pending_verifications INTEGER NOT NULL DEFAULT 0,
+  missing_punches INTEGER NOT NULL DEFAULT 0,
+  report_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

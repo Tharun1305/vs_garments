@@ -1,20 +1,21 @@
 import { createApp } from "./app.js";
 import { db } from "./config/database.js";
 import { env } from "./config/env.js";
+import { mongo } from "./config/mongo.js";
 
 async function bootstrap() {
-  await db.init();
+  await Promise.all([db.init(), mongo.init()]);
   const app = createApp();
 
   const server = app.listen(env.port, () => {
     console.log(
-      `VS GARMENTS HRMS Backend running on http://localhost:${env.port} (cache: ${db.getBackendType()})`
+      `VS GARMENTS HRMS Backend running on http://localhost:${env.port} (cache: ${db.getBackendType()}, mongo: ${mongo.getBackendType()})`
     );
   });
 
   const shutdown = async () => {
     server.close(async () => {
-      await db.close();
+      await Promise.all([db.close(), mongo.close()]);
       process.exit(0);
     });
   };

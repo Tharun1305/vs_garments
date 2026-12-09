@@ -30,15 +30,15 @@ export function generateInitialPunchLogs(
   staffToLog.forEach((emp, idx) => {
     const mode: BiometricPunchLog["verifyMode"] =
       idx % 3 === 0 ? "Face" : "Fingerprint";
-    const isEveningOnly = idx === 14 || idx === 38;
-    const isBothShifts = idx === 1 || idx % 6 === 0;
+    const isLatePending = idx === 14 || idx === 38;
+    const isFullDay = idx === 1 || idx % 6 === 0;
     const isMissingOut = idx === 17 || idx === 33;
 
-    // Morning or Evening IN punch
+    // Morning IN punch
     let inTime = "08:45:00";
-    if (isEveningOnly) {
-      inTime = idx === 14 ? "17:25:12" : "17:30:05";
-    } else if (isBothShifts) {
+    if (isLatePending) {
+      inTime = idx === 14 ? "09:18:12" : "09:25:05";
+    } else if (isFullDay) {
       inTime = idx === 1 ? "09:00:00" : "08:45:18";
     } else {
       const totalSeconds = 8 * 3600 + 30 * 60 + idx * 25;
@@ -63,9 +63,9 @@ export function generateInitialPunchLogs(
     // Matching OUT punch (omitted intentionally for VSG018 & VSG034 to demonstrate missing punch alert)
     if (!isMissingOut) {
       let outTime = "18:05:10";
-      if (isEveningOnly) {
-        outTime = idx === 14 ? "20:45:10" : "21:00:15";
-      } else if (isBothShifts) {
+      if (isLatePending) {
+        outTime = idx === 14 ? "18:10:10" : "18:30:15";
+      } else if (isFullDay) {
         outTime = "20:35:20";
       } else {
         const min = String(35 + (idx % 24)).padStart(2, "0");

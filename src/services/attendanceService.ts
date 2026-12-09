@@ -131,8 +131,18 @@ export const attendanceService = {
   },
 
   getMissingPunchRecords(date?: string): AttendanceRecord[] {
-    return this.getAll().filter(
+    const all = this.getAll();
+    return all.filter(
       (rec) => rec.missingPunch && (!date || rec.date === date)
+    );
+  },
+
+  getPendingVerificationRecords(date?: string): AttendanceRecord[] {
+    return this.getAll().filter(
+      (rec) =>
+        rec.pendingVerification &&
+        !rec.missingPunch &&
+        (!date || rec.date === date)
     );
   },
 
@@ -145,6 +155,8 @@ export const attendanceService = {
     source: AttendanceSource;
     notes?: string;
     correctedByAdmin?: boolean;
+    verificationStatus?: "Verified" | "Pending";
+    approvedWage?: number;
   }): AttendanceRecord {
     const settings = settingsService.get();
     const isWork = input.status === "Present" || input.status === "Half Day";
@@ -173,7 +185,11 @@ export const attendanceService = {
       cleanCheckIn,
       cleanCheckOut,
       input.status,
-      settings.salary.shiftWageRules
+      settings.salary.shiftWageRules,
+      {
+        verificationStatus: input.verificationStatus,
+        approvedWage: input.approvedWage,
+      }
     );
 
     const record: AttendanceRecord = {
@@ -190,6 +206,8 @@ export const attendanceService = {
       lateMinutes,
       notes: input.notes || "",
       ...wage,
+      approvedWage:
+        input.verificationStatus === "Verified" ? input.approvedWage : undefined,
       correctedByAdmin:
         input.correctedByAdmin ?? input.source === "Manual",
     };
@@ -202,6 +220,30 @@ export const attendanceService = {
 
     storageService.set(STORAGE_KEYS.ATTENDANCE, next);
     return record;
+  },
+
+  verifyRecord(
+    employeeId: string,
+    date: string,
+    approvedWage: number,
+    note?: string
+  ): AttendanceRecord | null {
+    const existing = this.getAll().find(
+      (r) => r.employeeId === employeeId && r.date === date
+    );
+    if (!existing) return null;
+    return this.upsertRecord({
+      employeeId,
+      date,
+      status: existing.status,
+      checkIn: existing.checkIn,
+      checkOut: existing.checkOut,
+      source: existing.source,
+      notes: note || existing.notes || "Verified by Admin",
+      correctedByAdmin: true,
+      verificationStatus: "Verified",
+      approvedWage,
+    });
   },
 
   markRemainingPresent(date: string): number {

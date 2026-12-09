@@ -4,6 +4,7 @@ import type {
   BiometricPunchLog,
   ShiftBreakdown,
   ShiftWageRules,
+  VerificationStatus,
 } from "@/types";
 
 export const DEFAULT_SHIFT_WAGE_RULES: ShiftWageRules = {
@@ -23,6 +24,8 @@ export interface ShiftWageResult {
   dailyWage: number;
   shiftBreakdown: ShiftBreakdown;
   missingPunch: boolean;
+  pendingVerification: boolean;
+  verificationStatus: VerificationStatus;
 }
 
 /**
@@ -50,17 +53,23 @@ export function parseTimeToMinutes(time?: string): number | null {
 }
 
 /**
- * Calculates shift-based daily wages strictly from check-in / check-out times:
- * - Shift 1 (Day): check-in <= 09:00 AND check-out >= 17:30 => ₹420
- * - Shift 2 (Evening): check-in <= 17:30 AND check-out >= 20:30 => ₹130
- * - Both Shifts completed => ₹420 + ₹130 = ₹550
- * - Absent / leave or missing punch => ₹0 (incomplete punch raises missingPunch alert)
+ * Strict Two-Punch Salary Rules:
+ * - Day Shift (₹420): Check-in <= 09:00 AM AND Check-out >= 05:30 PM and < 08:30 PM
+ * - Full Day (₹550): Check-in <= 09:00 AM AND Check-out >= 08:30 PM
+ * - No third punch or separate evening shift payout.
+ * - Missing punch => ₹0 with missingPunch + pendingVerification alert.
+ * - Punches not satisfying the rules => ₹0 with pendingVerification = true for admin review,
+ *   unless explicitly verified/approved by an authorized admin.
  */
 export function calculateShiftWage(
   checkIn?: string,
   checkOut?: string,
   status: AttendanceStatus = "Present",
-  rules: ShiftWageRules = DEFAULT_SHIFT_WAGE_RULES
+  rules: ShiftWageRules = DEFAULT_SHIFT_WAGE_RULES,
+  options?: {
+    verificationStatus?: VerificationStatus;
+    approvedWage?: number;
+  }
 ): ShiftWageResult {
   const isWorkStatus = status === "Present" || status === "Half Day";
   if (!isWorkStatus) {
@@ -72,6 +81,8 @@ export function calculateShiftWage(
       dailyWage: 0,
       shiftBreakdown: "None",
       missingPunch: false,
+      pendingVerification: false,
+      verificationStatus: "Verified",
     };
   }
 
@@ -79,6 +90,30 @@ export function calculateShiftWage(
   const outMins = parseTimeToMinutes(checkOut);
 
   if (inMins === null || outMins === null || outMins <= inMins) {
+    if (
+      options?.verificationStatus === "Verified" &&
+      options.approvedWage !== undefined
+    ) {
+      const approved = Math.max(0, Number(options.approvedWage) || 0);
+      return {
+        shift1Completed: approved >= rules.shift1Pay,
+        shift2Completed: approved >= rules.shift1Pay + rules.shift2Pay,
+        shift1Pay: approved >= rules.shift1Pay ? rules.shift1Pay : approved,
+        shift2Pay:
+          approved >= rules.shift1Pay + rules.shift2Pay ? rules.shift2Pay : 0,
+        dailyWage: approved,
+        shiftBreakdown:
+          approved >= rules.shift1Pay + rules.shift2Pay
+            ? "Both"
+            : approved > 0
+              ? "Shift 1"
+              : "None",
+        missingPunch: true,
+        pendingVerification: false,
+        verificationStatus: "Verified",
+      };
+    }
+
     return {
       shift1Completed: false,
       shift2Completed: false,
@@ -87,38 +122,82 @@ export function calculateShiftWage(
       dailyWage: 0,
       shiftBreakdown: "Missing Punch",
       missingPunch: true,
+      pendingVerification: true,
+      verificationStatus: "Pending",
     };
   }
 
   const s1MaxIn = parseTimeToMinutes(rules.shift1MaxCheckIn) ?? 9 * 60;
   const s1MinOut = parseTimeToMinutes(rules.shift1MinCheckOut) ?? 17 * 60 + 30;
-  const s2MaxIn = parseTimeToMinutes(rules.shift2MaxCheckIn) ?? 17 * 60 + 30;
   const s2MinOut = parseTimeToMinutes(rules.shift2MinCheckOut) ?? 20 * 60 + 30;
 
-  const shift1Completed = inMins <= s1MaxIn && outMins >= s1MinOut;
-  const shift2Completed = inMins <= s2MaxIn && outMins >= s2MinOut;
+  const fullDayPay = rules.shift1Pay + rules.shift2Pay;
 
-  const shift1Pay = shift1Completed ? rules.shift1Pay : 0;
-  const shift2Pay = shift2Completed ? rules.shift2Pay : 0;
-  const dailyWage = shift1Pay + shift2Pay;
-
-  let shiftBreakdown: ShiftBreakdown = "None";
-  if (shift1Completed && shift2Completed) {
-    shiftBreakdown = "Both";
-  } else if (shift1Completed) {
-    shiftBreakdown = "Shift 1";
-  } else if (shift2Completed) {
-    shiftBreakdown = "Shift 2";
+  // Full Day: Check-in <= 09:00 AND Check-out >= 20:30
+  if (inMins <= s1MaxIn && outMins >= s2MinOut) {
+    return {
+      shift1Completed: true,
+      shift2Completed: true,
+      shift1Pay: rules.shift1Pay,
+      shift2Pay: rules.shift2Pay,
+      dailyWage: fullDayPay,
+      shiftBreakdown: "Both",
+      missingPunch: false,
+      pendingVerification: false,
+      verificationStatus: "Verified",
+    };
   }
 
+  // Day Shift: Check-in <= 09:00 AND Check-out >= 17:30 and < 20:30
+  if (inMins <= s1MaxIn && outMins >= s1MinOut && outMins < s2MinOut) {
+    return {
+      shift1Completed: true,
+      shift2Completed: false,
+      shift1Pay: rules.shift1Pay,
+      shift2Pay: 0,
+      dailyWage: rules.shift1Pay,
+      shiftBreakdown: "Shift 1",
+      missingPunch: false,
+      pendingVerification: false,
+      verificationStatus: "Verified",
+    };
+  }
+
+  // Admin override for non-standard punches
+  if (
+    options?.verificationStatus === "Verified" &&
+    options.approvedWage !== undefined
+  ) {
+    const approved = Math.max(0, Number(options.approvedWage) || 0);
+    return {
+      shift1Completed: approved >= rules.shift1Pay,
+      shift2Completed: approved >= fullDayPay,
+      shift1Pay: approved >= rules.shift1Pay ? rules.shift1Pay : approved,
+      shift2Pay: approved >= fullDayPay ? rules.shift2Pay : 0,
+      dailyWage: approved,
+      shiftBreakdown:
+        approved >= fullDayPay
+          ? "Both"
+          : approved > 0
+            ? "Shift 1"
+            : "None",
+      missingPunch: false,
+      pendingVerification: false,
+      verificationStatus: "Verified",
+    };
+  }
+
+  // Does not satisfy rules -> Pending Admin Verification
   return {
-    shift1Completed,
-    shift2Completed,
-    shift1Pay,
-    shift2Pay,
-    dailyWage,
-    shiftBreakdown,
+    shift1Completed: false,
+    shift2Completed: false,
+    shift1Pay: 0,
+    shift2Pay: 0,
+    dailyWage: 0,
+    shiftBreakdown: "Pending Verification",
     missingPunch: false,
+    pendingVerification: true,
+    verificationStatus: "Pending",
   };
 }
 
@@ -130,7 +209,11 @@ export function enrichAttendanceRecord(
     record.checkIn,
     record.checkOut,
     record.status,
-    rules
+    rules,
+    {
+      verificationStatus: record.verificationStatus,
+      approvedWage: record.approvedWage,
+    }
   );
   return {
     ...record,
@@ -140,7 +223,8 @@ export function enrichAttendanceRecord(
 
 /**
  * Deduplicates raw biometric punch logs for a single date per employee.
- * Pairs earliest IN and latest OUT so repeated scans never create duplicate wages.
+ * Pairs earliest IN (first punch) and latest OUT (last punch) so repeated scans
+ * never create duplicate wages and only 2 punches per day are required.
  */
 export function aggregateBiometricPunchesByEmployee(
   logs: BiometricPunchLog[],

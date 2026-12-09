@@ -13,6 +13,9 @@ export const STORAGE_KEYS = {
   GST_INVOICES: "vsg_hrms_gst_invoices_v1",
   GST_PARTIES: "vsg_hrms_gst_parties_v1",
   GST_ITEMS: "vsg_hrms_gst_items_v1",
+  WEEKLY_REPORTS: "vsg_hrms_weekly_salary_reports_v1",
+  CURRENT_WEEK_START: "vsg_hrms_current_week_start_v1",
+  BIOMETRIC_AUTO_SYNC: "vsg_hrms_biometric_autosync_v1",
 } as const;
 
 const memoryCache = new Map<string, unknown>();

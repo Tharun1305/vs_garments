@@ -3,6 +3,7 @@ import express from "express";
 import helmet from "helmet";
 import { db } from "./config/database.js";
 import { env } from "./config/env.js";
+import { mongo } from "./config/mongo.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { requestLogger } from "./middleware/requestLogger.js";
 import { aiRouter } from "./routes/ai.routes.js";
@@ -38,7 +39,8 @@ export function createApp() {
       credentials: false,
     })
   );
-  app.use(express.json({ limit: "64kb" }));
+  app.use(express.json({ limit: "2mb" }));
+  app.use(express.text({ type: ["text/plain", "text/csv"], limit: "2mb" }));
   app.use(requestLogger);
 
   app.get("/api/health", (_req, res) => {
@@ -46,6 +48,7 @@ export function createApp() {
       status: "ok",
       service: "vs-garments-hrms-backend",
       cacheBackend: db.getBackendType(),
+      mongoBackend: mongo.getBackendType(),
       timestamp: new Date().toISOString(),
     });
   });

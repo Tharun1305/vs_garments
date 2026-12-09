@@ -7,6 +7,7 @@ import { API_CONFIG } from "@/services/apiClient";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
+import { weeklySalaryService } from "@/services/weeklySalaryService";
 import type {
   BiometricDevice,
   BiometricDeviceStatus,
@@ -293,10 +294,149 @@ export const biometricService = {
       [...newLogs, ...existingLogs].slice(0, maxLogs)
     );
 
+    const { allWeeks } = weeklySalaryService.syncAndGetAll();
+    void weeklySalaryService.persistToBackend(
+      attendanceService.getAll(),
+      allWeeks
+    );
+
     return {
       device: updatedDevice,
       syncedCount: syncedDisplayCount,
       newLogs,
+    };
+  },
+
+  getAutoSyncEnabled(): boolean {
+    return storageService.get<boolean>(STORAGE_KEYS.BIOMETRIC_AUTO_SYNC, () => false);
+  },
+
+  setAutoSyncEnabled(enabled: boolean): boolean {
+    storageService.set(STORAGE_KEYS.BIOMETRIC_AUTO_SYNC, enabled);
+    return enabled;
+  },
+
+  /**
+   * Imports raw eSSL ADMS / USB .dat / CSV logs, pairs first & last punch per day,
+   * calculates strict ₹420 / ₹550 / Pending Verification wages, and syncs to backend.
+   */
+  async importEsslLogText(
+    rawText: string,
+    deviceId = "ESSL-VSG-01"
+  ): Promise<{
+    importedPunches: number;
+    processedDays: number;
+  }> {
+    const employees = employeeService.getAll();
+    const byIdOrBio = new Map<string, typeof employees[number]>();
+    for (const emp of employees) {
+      byIdOrBio.set(emp.id.toUpperCase(), emp);
+      byIdOrBio.set(emp.biometricId.toUpperCase(), emp);
+    }
+
+    const lines = rawText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const parsedLogs: BiometricPunchLog[] = [];
+    const datesAffected = new Set<string>();
+    const device = this.getDevices()[0] ?? INITIAL_BIOMETRIC_DEVICES[0];
+
+    for (const line of lines) {
+      if (/^(employee|emp|pin|id)[,\t]/i.test(line)) continue;
+      const parts = line.includes("\t")
+        ? line.split("\t").map((s) => s.trim())
+        : line.split(",").map((s) => s.trim());
+      if (parts.length < 2) continue;
+
+      const emp = byIdOrBio.get(parts[0].toUpperCase());
+      if (!emp) continue;
+
+      let dateStr = "";
+      let timeStr = "";
+      const dtMatch = parts[1].match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}(?::\d{2})?)/);
+      if (dtMatch) {
+        dateStr = dtMatch[1];
+        timeStr = dtMatch[2].length === 5 ? `${dtMatch[2]}:00` : dtMatch[2];
+      } else if (
+        /^\d{4}-\d{2}-\d{2}$/.test(parts[1]) &&
+        parts[2] &&
+        /^\d{2}:\d{2}/.test(parts[2])
+      ) {
+        dateStr = parts[1];
+        timeStr = parts[2].length === 5 ? `${parts[2]}:00` : parts[2].slice(0, 8);
+      }
+      if (!dateStr || !timeStr) continue;
+
+      datesAffected.add(dateStr);
+      parsedLogs.push({
+        id: `LOG-${dateStr}-${emp.id}-${timeStr.replace(/:/g, "")}`,
+        deviceId,
+        deviceName: device.name,
+        biometricId: emp.biometricId,
+        employeeId: emp.id,
+        employeeName: emp.fullName,
+        punchTime: `${dateStr} ${timeStr}`,
+        punchType: Number(timeStr.slice(0, 2)) >= 16 ? "OUT" : "IN",
+        verifyMode: "Fingerprint",
+      });
+    }
+
+    if (parsedLogs.length === 0) {
+      throw new Error("NO_VALID_PUNCHES");
+    }
+
+    const existingLogs = this.getLogs();
+    const mergedLogs = Array.from(
+      new Map([...parsedLogs, ...existingLogs].map((l) => [l.id, l])).values()
+    ).slice(0, Math.max(500, employees.length * 8));
+    storageService.set(STORAGE_KEYS.PUNCH_LOGS, mergedLogs);
+
+    let processedDays = 0;
+    for (const dateISO of datesAffected) {
+      const paired = aggregateBiometricPunchesByEmployee(mergedLogs, dateISO);
+      for (const [empId, times] of paired.entries()) {
+        if (!parsedLogs.some((l) => l.employeeId === empId && l.punchTime.startsWith(dateISO))) {
+          continue;
+        }
+        attendanceService.upsertRecord({
+          employeeId: empId,
+          date: dateISO,
+          status: "Present",
+          checkIn: times.checkIn,
+          checkOut: times.checkOut,
+          source: "Biometric",
+          notes: `Imported from eSSL (${deviceId})`,
+          correctedByAdmin: false,
+        });
+        processedDays += 1;
+      }
+    }
+
+    const { allWeeks } = weeklySalaryService.syncAndGetAll();
+    void weeklySalaryService.persistToBackend(
+      attendanceService.getAll(),
+      allWeeks
+    );
+
+    // Also forward raw log to backend MongoDB endpoint (best effort)
+    try {
+      const normalizedLines = parsedLogs
+        .map((l) => `${l.employeeId},${l.punchTime}`)
+        .join("\n");
+      await fetch(`${API_CONFIG.esslGatewayUrl}/import-logs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rawText: normalizedLines, deviceId }),
+      });
+    } catch {
+      // ignore if backend offline
+    }
+
+    return {
+      importedPunches: parsedLogs.length,
+      processedDays,
     };
   },
 

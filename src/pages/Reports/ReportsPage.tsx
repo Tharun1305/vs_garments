@@ -37,7 +37,9 @@ import { exportToCSV } from "@/utils/csvExporter";
 import {
   formatCurrencyINR,
   formatDateDDMMYYYY,
+  getMondayOfWeekISO,
   getMonthOptions,
+  getSundayOfWeekISO,
   getTodayISO,
 } from "@/utils/dateFormatter";
 import { matchesNameSearch } from "@/utils/tamilNames";
@@ -60,17 +62,6 @@ type ReportType =
   | "absentEmployees"
   | "lateArrivals"
   | "overtime";
-
-function getWeekStartISO(endDateISO: string): string {
-  const [y, m, d] = endDateISO.split("-").map(Number);
-  if (!y || !m || !d) return endDateISO;
-  const dt = new Date(y, m - 1, d);
-  dt.setDate(dt.getDate() - 6);
-  const yy = dt.getFullYear();
-  const mm = String(dt.getMonth() + 1).padStart(2, "0");
-  const dd = String(dt.getDate()).padStart(2, "0");
-  return `${yy}-${mm}-${dd}`;
-}
 
 export const ReportsPage: React.FC = () => {
   const { language, t, translateName } = useLanguage();
@@ -121,7 +112,11 @@ export const ReportsPage: React.FC = () => {
 
   const monthPrefix = `${yearFilter}-${String(monthFilter).padStart(2, "0")}`;
   const weekStartISO = useMemo(
-    () => getWeekStartISO(dateFilter),
+    () => getMondayOfWeekISO(dateFilter),
+    [dateFilter]
+  );
+  const weekEndISO = useMemo(
+    () => getSundayOfWeekISO(dateFilter),
     [dateFilter]
   );
 
@@ -195,7 +190,7 @@ export const ReportsPage: React.FC = () => {
     >();
     for (const r of allAttendance) {
       if (reportType === "weeklyWages") {
-        if (r.date < weekStartISO || r.date > dateFilter) continue;
+        if (r.date < weekStartISO || r.date > weekEndISO) continue;
       } else {
         if (!r.date.startsWith(monthPrefix)) continue;
       }
@@ -265,7 +260,7 @@ export const ReportsPage: React.FC = () => {
     allAttendance,
     monthPrefix,
     weekStartISO,
-    dateFilter,
+    weekEndISO,
   ]);
 
   useEffect(() => {
@@ -326,7 +321,7 @@ export const ReportsPage: React.FC = () => {
     if (reportType === "weeklyWages" || reportType === "monthlyWages") {
       const periodName =
         reportType === "weeklyWages"
-          ? `weekly-wages-${weekStartISO}-to-${dateFilter}`
+          ? `weekly-wages-${weekStartISO}-to-${weekEndISO}`
           : `monthly-wages-${monthPrefix}`;
       exportToCSV(
         periodName,
@@ -572,7 +567,7 @@ export const ReportsPage: React.FC = () => {
                     </p>
                     {reportType === "weeklyWages" && (
                       <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        {formatDateDDMMYYYY(weekStartISO)} – {formatDateDDMMYYYY(dateFilter)}
+                        {formatDateDDMMYYYY(weekStartISO)} – {formatDateDDMMYYYY(weekEndISO)}
                       </p>
                     )}
                   </CardContent>

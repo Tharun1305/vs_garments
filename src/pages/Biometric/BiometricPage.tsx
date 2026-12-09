@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useMemo, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import {
   FileText,
   Fingerprint,
@@ -6,6 +6,7 @@ import {
   RefreshCw,
   Router,
   Search,
+  Upload,
 } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -19,9 +20,12 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Table,
   TableBody,
@@ -61,11 +65,35 @@ export const BiometricPage: React.FC = () => {
     biometricService.getRouterIp()
   );
   const [detectingRouter, setDetectingRouter] = useState(false);
+  const [autoSync, setAutoSync] = useState(() =>
+    biometricService.getAutoSyncEnabled()
+  );
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [importing, setImporting] = useState(false);
 
   const devices = useMemo(() => {
     void refreshTick;
     return biometricService.getDevices();
   }, [refreshTick]);
+
+  useEffect(() => {
+    if (!autoSync) return;
+    const interval = setInterval(() => {
+      const connected = biometricService
+        .getDevices()
+        .filter((d) => d.status === "Connected");
+      for (const dev of connected) {
+        try {
+          biometricService.simulateSync(dev.id);
+        } catch {
+          // ignore
+        }
+      }
+      setRefreshTick((v) => v + 1);
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [autoSync]);
 
   const savedRouterIp = useMemo(() => {
     void refreshTick;
@@ -167,15 +195,36 @@ export const BiometricPage: React.FC = () => {
       <PageHeader
         title={t.biometric.title}
         actions={
-          <Button
-            variant="outline"
-            size="lg"
-            className="w-full sm:w-auto"
-            onClick={handleSyncAll}
-          >
-            <RefreshCw className="h-5 w-5 shrink-0" />
-            {t.biometric.syncAttendance}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <label className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs sm:text-sm font-medium cursor-pointer">
+              <Switch
+                checked={autoSync}
+                onCheckedChange={(checked) => {
+                  biometricService.setAutoSyncEnabled(checked);
+                  setAutoSync(checked);
+                }}
+              />
+              <span>{t.biometric.autoSyncLabel}</span>
+            </label>
+            <Button
+              variant="outline"
+              size="lg"
+              className="flex-1 sm:flex-none"
+              onClick={() => setImportModalOpen(true)}
+            >
+              <Upload className="h-4 w-4 shrink-0" />
+              {t.biometric.importLogsBtn}
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              className="flex-1 sm:flex-none"
+              onClick={handleSyncAll}
+            >
+              <RefreshCw className="h-5 w-5 shrink-0" />
+              {t.biometric.syncAttendance}
+            </Button>
+          </div>
         }
       />
 
@@ -464,6 +513,83 @@ export const BiometricPage: React.FC = () => {
               ))}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* eSSL Attendance Export (.dat / .csv) Import Modal */}
+      <Dialog open={importModalOpen} onOpenChange={setImportModalOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{t.biometric.importModalTitle}</DialogTitle>
+            <DialogDescription>
+              {t.biometric.importModalDesc}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-muted/40 px-3.5 py-2 text-xs sm:text-sm font-medium hover:bg-accent">
+              <Upload className="h-4 w-4" />
+              <span>{t.biometric.chooseExportFile}</span>
+              <input
+                type="file"
+                accept=".dat,.txt,.csv"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === "string") {
+                      setImportText(reader.result);
+                    }
+                  };
+                  reader.readAsText(file);
+                }}
+              />
+            </label>
+            <Textarea
+              rows={6}
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              placeholder={"VSG001,2026-12-09 08:45:00\nVSG001,2026-12-09 20:35:00"}
+              className="font-mono text-xs"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setImportModalOpen(false)}
+            >
+              {t.app.cancel}
+            </Button>
+            <Button
+              disabled={importing || !importText.trim()}
+              onClick={async () => {
+                setImporting(true);
+                try {
+                  const res = await biometricService.importEsslLogText(
+                    importText,
+                    devices[0]?.deviceId
+                  );
+                  showToast(
+                    formatText(t.biometric.importSuccess, {
+                      punches: res.importedPunches,
+                      days: res.processedDays,
+                    }),
+                    "success"
+                  );
+                  setImportText("");
+                  setImportModalOpen(false);
+                  setRefreshTick((v) => v + 1);
+                } catch {
+                  showToast(t.biometric.importFailed, "error");
+                } finally {
+                  setImporting(false);
+                }
+              }}
+            >
+              {t.biometric.importProcessBtn}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

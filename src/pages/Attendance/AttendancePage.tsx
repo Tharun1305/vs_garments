@@ -340,6 +340,8 @@ export const AttendancePage: React.FC = () => {
       .filter(({ employee, record }) => {
         if (statusFilter === "MISSING_PUNCH") {
           if (!record?.missingPunch) return false;
+        } else if (statusFilter === "PENDING_VERIFICATION") {
+          if (!record?.pendingVerification || record?.missingPunch) return false;
         } else if (statusFilter !== "ALL") {
           if (!record || record.status !== statusFilter) return false;
         }
@@ -370,6 +372,7 @@ export const AttendancePage: React.FC = () => {
     let biometric = 0;
     let manual = 0;
     let missingPunch = 0;
+    let pendingVerification = 0;
     let dailyPayable = 0;
     for (const r of dayRecords) {
       if (r.status === "Present") present += 1;
@@ -380,6 +383,7 @@ export const AttendancePage: React.FC = () => {
       if (r.source === "Biometric") biometric += 1;
       else if (r.source === "Manual") manual += 1;
       if (r.missingPunch) missingPunch += 1;
+      else if (r.pendingVerification) pendingVerification += 1;
       dailyPayable += r.dailyWage || 0;
     }
     return {
@@ -391,6 +395,7 @@ export const AttendancePage: React.FC = () => {
       biometric,
       manual,
       missingPunch,
+      pendingVerification,
       dailyPayable,
     };
   }, [dayRecords]);
@@ -613,7 +618,7 @@ export const AttendancePage: React.FC = () => {
                   </p>
                 </div>
                 <Badge variant="outline" className="text-xs">
-                  ₹420 / ₹130 / ₹550
+                  ₹420 / ₹550
                 </Badge>
               </CardContent>
             </Card>
@@ -720,6 +725,9 @@ export const AttendancePage: React.FC = () => {
                     </option>
                     <option value="MISSING_PUNCH">
                       {t.attendance.missingOnlyFilter}
+                    </option>
+                    <option value="PENDING_VERIFICATION">
+                      {t.attendance.pendingVerificationFilter} ({summary.pendingVerification})
                     </option>
                   </Select>
                 </div>
