@@ -4,6 +4,11 @@ import { ta } from "@/locales/ta";
 import { STORAGE_KEYS } from "@/services/storageService";
 import type { Language } from "@/types";
 import { lookupFrontendStaticDictionary } from "@/utils/staticTranslationDict";
+import {
+  getLocalizedAddress,
+  getLocalizedDeviceName,
+  getLocalizedName,
+} from "@/utils/tamilNames";
 
 type DictShape = {
   [K in keyof TranslationDict]: TranslationDict[K];
@@ -47,6 +52,9 @@ export interface LanguageContextValue {
   translateDept: (dept: string) => string;
   translateDesignation: (designation: string) => string;
   translateWeekday: (day: string) => string;
+  translateName: (name: string, customTa?: string) => string;
+  translateAddress: (address: string) => string;
+  translateDeviceName: (deviceName: string) => string;
   formatText: (
     template: string,
     vars: Record<string, string | number>
@@ -133,6 +141,22 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({
     [t]
   );
 
+  const translateName = useCallback(
+    (name: string, customTa?: string) =>
+      getLocalizedName(name, language, customTa),
+    [language]
+  );
+
+  const translateAddress = useCallback(
+    (address: string) => getLocalizedAddress(address, language),
+    [language]
+  );
+
+  const translateDeviceName = useCallback(
+    (deviceName: string) => getLocalizedDeviceName(deviceName, language),
+    [language]
+  );
+
   const value = useMemo<LanguageContextValue>(
     () => ({
       language,
@@ -142,6 +166,9 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({
       translateDept,
       translateDesignation,
       translateWeekday,
+      translateName,
+      translateAddress,
+      translateDeviceName,
       formatText,
     }),
     [
@@ -152,6 +179,9 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({
       translateDept,
       translateDesignation,
       translateWeekday,
+      translateName,
+      translateAddress,
+      translateDeviceName,
       formatText,
     ]
   );

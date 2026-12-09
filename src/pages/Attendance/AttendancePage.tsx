@@ -42,6 +42,7 @@ import {
   getMonthOptions,
   getTodayISO,
 } from "@/utils/dateFormatter";
+import { matchesNameSearch } from "@/utils/tamilNames";
 
 const AttendanceFormModal = lazy(() =>
   import("@/components/forms/AttendanceFormModal").then((m) => ({
@@ -53,6 +54,7 @@ const ATT_BATCH_SIZE = 20;
 
 interface AttendanceItemProps {
   employee: Employee;
+  displayName: string;
   record: AttendanceRecord | null;
   deptLabel: string;
   hrsLabel: string;
@@ -62,7 +64,7 @@ interface AttendanceItemProps {
 }
 
 const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
-  ({ employee, record, deptLabel, hrsLabel, lateLabel, actionLabel, onMark }) => (
+  ({ employee, displayName, record, deptLabel, hrsLabel, lateLabel, actionLabel, onMark }) => (
     <TableRow>
       <TableCell className="font-bold text-primary">{employee.id}</TableCell>
       <TableCell>
@@ -73,7 +75,7 @@ const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
             size="sm"
           />
           <div>
-            <p className="font-semibold text-foreground">{employee.fullName}</p>
+            <p className="font-semibold text-foreground">{displayName}</p>
             <p className="text-xs text-muted-foreground">{deptLabel}</p>
           </div>
         </div>
@@ -137,6 +139,7 @@ interface AttendanceMobileProps extends AttendanceItemProps {
 const AttendanceMobileCard = React.memo<AttendanceMobileProps>(
   ({
     employee,
+    displayName,
     record,
     deptLabel,
     hrsLabel,
@@ -159,7 +162,7 @@ const AttendanceMobileCard = React.memo<AttendanceMobileProps>(
             />
             <div className="min-w-0 flex-1">
               <p className="break-words text-sm font-bold leading-snug text-foreground">
-                {employee.fullName}
+                {displayName}
               </p>
               <p className="break-words text-xs text-muted-foreground">
                 {employee.id} • {deptLabel}
@@ -224,7 +227,7 @@ const AttendanceMobileCard = React.memo<AttendanceMobileProps>(
 AttendanceMobileCard.displayName = "AttendanceMobileCard";
 
 export const AttendancePage: React.FC = () => {
-  const { language, t, translateDept, formatText } = useLanguage();
+  const { language, t, translateDept, translateName, formatText } = useLanguage();
   const { showToast } = useToast();
   const isDesktop = useMediaQuery("(min-width: 1280px)");
   const isSmUp = useMediaQuery("(min-width: 640px)");
@@ -297,7 +300,7 @@ export const AttendancePage: React.FC = () => {
         }
         if (!q) return true;
         return (
-          employee.fullName.toLowerCase().includes(q) ||
+          matchesNameSearch(employee.fullName, q, employee.fullNameTa) ||
           employee.id.toLowerCase().includes(q) ||
           employee.biometricId.toLowerCase().includes(q)
         );
@@ -648,6 +651,7 @@ export const AttendancePage: React.FC = () => {
                         <AttendanceDesktopRow
                           key={employee.id}
                           employee={employee}
+                          displayName={translateName(employee.fullName, employee.fullNameTa)}
                           record={record}
                           deptLabel={translateDept(employee.department)}
                           hrsLabel={t.app.hrs}
@@ -667,6 +671,7 @@ export const AttendancePage: React.FC = () => {
                     <AttendanceMobileCard
                       key={employee.id}
                       employee={employee}
+                      displayName={translateName(employee.fullName, employee.fullNameTa)}
                       record={record}
                       deptLabel={translateDept(employee.department)}
                       hrsLabel={t.app.hrs}

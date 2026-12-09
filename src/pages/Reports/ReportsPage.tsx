@@ -31,6 +31,7 @@ import {
   getMonthOptions,
   getTodayISO,
 } from "@/utils/dateFormatter";
+import { matchesNameSearch } from "@/utils/tamilNames";
 
 const REPORTS_BATCH_SIZE = 25;
 
@@ -43,7 +44,7 @@ type ReportType =
   | "overtime";
 
 export const ReportsPage: React.FC = () => {
-  const { language, t, translateDept } = useLanguage();
+  const { language, t, translateDept, translateName } = useLanguage();
   const isDesktop = useMediaQuery("(min-width: 1280px)");
   const settings = useMemo(() => settingsService.get(), []);
 
@@ -94,7 +95,7 @@ export const ReportsPage: React.FC = () => {
       }
       if (q) {
         const matched =
-          emp.fullName.toLowerCase().includes(q) ||
+          matchesNameSearch(emp.fullName, q, emp.fullNameTa) ||
           emp.id.toLowerCase().includes(q);
         if (!matched) return false;
       }
@@ -151,7 +152,7 @@ export const ReportsPage: React.FC = () => {
       .filter(
         (e) =>
           !q ||
-          e.fullName.toLowerCase().includes(q) ||
+          matchesNameSearch(e.fullName, q, e.fullNameTa) ||
           e.id.toLowerCase().includes(q)
       )
       .map((emp) => {
@@ -227,7 +228,7 @@ export const ReportsPage: React.FC = () => {
         ],
         monthlySummaryRows.map((row) => [
           row.employee.id,
-          row.employee.fullName,
+          translateName(row.employee.fullName, row.employee.fullNameTa),
           row.employee.department,
           row.present,
           row.halfDay,
@@ -257,7 +258,7 @@ export const ReportsPage: React.FC = () => {
         return [
           formatDateDDMMYYYY(rec.date),
           rec.employeeId,
-          emp?.fullName || "",
+          emp ? translateName(emp.fullName, emp.fullNameTa) : "",
           emp?.department || "",
           rec.checkIn,
           rec.checkOut,
@@ -395,7 +396,7 @@ export const ReportsPage: React.FC = () => {
                   <option value="ALL">{t.app.all}</option>
                   {employees.map((e) => (
                     <option key={e.id} value={e.id}>
-                      {e.id} - {e.fullName}
+                      {e.id} - {translateName(e.fullName, e.fullNameTa)}
                     </option>
                   ))}
                 </Select>
@@ -450,7 +451,7 @@ export const ReportsPage: React.FC = () => {
                           {row.employee.id}
                         </TableCell>
                         <TableCell className="font-semibold">
-                          {row.employee.fullName}
+                          {translateName(row.employee.fullName, row.employee.fullNameTa)}
                         </TableCell>
                         <TableCell>
                           {translateDept(row.employee.department)}
@@ -479,7 +480,7 @@ export const ReportsPage: React.FC = () => {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-[160px] flex-1">
                           <p className="break-words text-sm font-bold text-foreground">
-                            {row.employee.fullName}
+                            {translateName(row.employee.fullName, row.employee.fullNameTa)}
                           </p>
                           <p className="break-words text-xs text-muted-foreground">
                             {row.employee.id} • {translateDept(row.employee.department)}
@@ -618,7 +619,9 @@ export const ReportsPage: React.FC = () => {
                           {rec.employeeId}
                         </TableCell>
                         <TableCell>
-                          <p className="font-semibold">{emp?.fullName}</p>
+                          <p className="font-semibold">
+                            {emp ? translateName(emp.fullName, emp.fullNameTa) : ""}
+                          </p>
                           <p className="text-xs text-muted-foreground">
                             {emp ? translateDept(emp.department) : ""}
                           </p>
@@ -661,7 +664,7 @@ export const ReportsPage: React.FC = () => {
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-[165px] flex-1">
                           <p className="break-words text-sm font-bold text-foreground">
-                            {emp?.fullName || rec.employeeId}
+                            {emp ? translateName(emp.fullName, emp.fullNameTa) : rec.employeeId}
                           </p>
                           <p className="break-words text-xs text-muted-foreground">
                             {rec.employeeId} • {emp ? translateDept(emp.department) : ""} •{" "}

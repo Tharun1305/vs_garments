@@ -168,6 +168,10 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
       if (employee) {
         saved = employeeService.update(employee.id, {
           ...values,
+          fullNameTa:
+            values.fullName.trim() === employee.fullName.trim()
+              ? employee.fullNameTa
+              : undefined,
           photo: photoPreview,
         });
         showToast(t.employees.toast.updated, "success");

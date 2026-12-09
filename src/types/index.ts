@@ -13,6 +13,7 @@ export interface Employee {
   id: string;
   rNo?: number;
   fullName: string;
+  fullNameTa?: string;
   photo?: string;
   phone: string;
   address: string;

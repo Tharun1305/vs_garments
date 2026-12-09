@@ -43,7 +43,7 @@ const DeviceFormModal = lazy(() =>
 );
 
 export const BiometricPage: React.FC = () => {
-  const { t, formatText } = useLanguage();
+  const { t, formatText, translateName, translateDeviceName, translateAddress } = useLanguage();
   const { showToast } = useToast();
   const isSmUp = useMediaQuery("(min-width: 640px)");
 
@@ -230,10 +230,10 @@ export const BiometricPage: React.FC = () => {
                       </div>
                       <div className="min-w-0 flex-1">
                         <h3 className="break-words text-base font-semibold leading-snug text-foreground">
-                          {dev.name}
+                          {translateDeviceName(dev.name)}
                         </h3>
                         <p className="break-words text-xs sm:text-sm text-muted-foreground">
-                          {dev.location}
+                          {translateAddress(dev.location)}
                         </p>
                       </div>
                     </div>
@@ -366,7 +366,7 @@ export const BiometricPage: React.FC = () => {
                       {log.biometricId}
                     </TableCell>
                     <TableCell className="font-medium">
-                      {log.employeeName} ({log.employeeId})
+                      {translateName(log.employeeName)} ({log.employeeId})
                     </TableCell>
                     <TableCell>{log.punchTime}</TableCell>
                     <TableCell>
@@ -398,7 +398,7 @@ export const BiometricPage: React.FC = () => {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 break-words text-sm font-bold text-foreground">
-                      {log.employeeName} ({log.employeeId})
+                      {translateName(log.employeeName)} ({log.employeeId})
                     </span>
                     <Badge
                       variant={log.punchType === "IN" ? "success" : "secondary"}

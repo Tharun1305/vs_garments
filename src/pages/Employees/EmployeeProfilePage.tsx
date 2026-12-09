@@ -43,7 +43,13 @@ const EmployeeFormModal = lazy(() =>
 
 export const EmployeeProfilePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const { t, translateDept, translateDesignation } = useLanguage();
+  const {
+    t,
+    translateDept,
+    translateDesignation,
+    translateName,
+    translateAddress,
+  } = useLanguage();
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const [refreshTick, setRefreshTick] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
@@ -111,7 +117,7 @@ export const EmployeeProfilePage: React.FC = () => {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="break-words text-lg sm:text-xl font-semibold leading-snug text-foreground">
-                    {employee.fullName}
+                    {translateName(employee.fullName, employee.fullNameTa)}
                   </h1>
                   <Badge variant="default">{employee.id}</Badge>
                   <EmployeeStatusBadge status={employee.status} />
@@ -192,7 +198,7 @@ export const EmployeeProfilePage: React.FC = () => {
                   {t.employees.profile.address}
                 </span>
                 <span className="text-left sm:text-right font-medium break-words min-w-0">
-                  {employee.address}
+                  {translateAddress(employee.address)}
                 </span>
               </div>
             </CardContent>

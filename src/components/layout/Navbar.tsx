@@ -21,6 +21,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { attendanceService } from "@/services/attendanceService";
 import { biometricService } from "@/services/biometricService";
 import { employeeService } from "@/services/employeeService";
+import { matchesNameSearch } from "@/utils/tamilNames";
 import { settingsService } from "@/services/settingsService";
 import { STORAGE_KEYS } from "@/services/storageService";
 import { cn } from "@/utils/cn";
@@ -45,7 +46,7 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
   onToggleCollapse,
   onOpenMobileMenu,
 }) => {
-  const { language, setLanguage, t, translateDept } = useLanguage();
+  const { language, setLanguage, t, translateDept, translateName } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const { signOut } = useAuth();
   const location = useLocation();
@@ -93,7 +94,7 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
     return allEmployees
       .filter(
         (emp) =>
-          emp.fullName.toLowerCase().includes(q) ||
+          matchesNameSearch(emp.fullName, q, emp.fullNameTa) ||
           emp.id.toLowerCase().includes(q) ||
           emp.phone.includes(q) ||
           emp.biometricId.toLowerCase().includes(q)
@@ -137,7 +138,7 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
     if (p.startsWith("/employees/")) {
       const empId = p.replace("/employees/", "");
       const emp = employeeService.getById(empId);
-      return emp ? emp.fullName : empId;
+      return emp ? translateName(emp.fullName, emp.fullNameTa) : empId;
     }
     if (p.startsWith("/attendance")) return t.nav.attendance;
     if (p.startsWith("/biometric")) return t.nav.biometric;
@@ -230,7 +231,7 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
                   />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-foreground">
-                      {emp.fullName}
+                      {translateName(emp.fullName, emp.fullNameTa)}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
                       {emp.id} • {translateDept(emp.department)}
@@ -382,7 +383,7 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
               </div>
               <div className="hidden md:block text-left leading-tight">
                 <p className="text-xs font-semibold text-foreground">
-                  {settings.app.adminName}
+                  {translateName(settings.app.adminName)}
                 </p>
                 <p className="text-[10px] text-muted-foreground">
                   {t.app.admin}
@@ -398,7 +399,7 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
             >
               <div className="border-b border-border px-2.5 pb-2.5 mb-2">
                 <p className="text-sm font-bold text-foreground">
-                  {settings.app.adminName}
+                  {translateName(settings.app.adminName)}
                 </p>
                 <p className="text-xs font-medium text-muted-foreground">
                   {language === "ta" ? t.app.hrManager : settings.app.adminRole}
@@ -474,7 +475,7 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
                   />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-foreground">
-                      {emp.fullName}
+                      {translateName(emp.fullName, emp.fullNameTa)}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
                       {emp.id} • {translateDept(emp.department)}

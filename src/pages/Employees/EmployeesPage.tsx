@@ -34,6 +34,7 @@ import { employeeService } from "@/services/employeeService";
 import { settingsService } from "@/services/settingsService";
 import type { Employee } from "@/types";
 import { formatCurrencyINR } from "@/utils/dateFormatter";
+import { matchesNameSearch } from "@/utils/tamilNames";
 
 const EmployeeFormModal = lazy(() =>
   import("@/components/forms/EmployeeFormModal").then((m) => ({
@@ -45,6 +46,7 @@ const PAGE_SIZE = 15;
 
 interface EmployeeItemProps {
   emp: Employee;
+  displayName: string;
   deptLabel: string;
   designationLabel: string;
   viewLabel: string;
@@ -57,6 +59,7 @@ interface EmployeeItemProps {
 const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
   ({
     emp,
+    displayName,
     deptLabel,
     designationLabel,
     viewLabel,
@@ -77,7 +80,7 @@ const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
           to={`/employees/${emp.id}`}
           className="font-semibold text-foreground hover:text-primary hover:underline"
         >
-          {emp.fullName}
+          {displayName}
         </Link>
         <p className="text-xs text-muted-foreground">{designationLabel}</p>
       </TableCell>
@@ -126,6 +129,7 @@ EmployeeDesktopRow.displayName = "EmployeeDesktopRow";
 const EmployeeMobileCard = React.memo<EmployeeItemProps>(
   ({
     emp,
+    displayName,
     deptLabel,
     viewLabel,
     editLabel,
@@ -143,7 +147,7 @@ const EmployeeMobileCard = React.memo<EmployeeItemProps>(
                 to={`/employees/${emp.id}`}
                 className="block break-words text-base font-bold leading-snug text-foreground hover:text-primary"
               >
-                {emp.fullName}
+                {displayName}
               </Link>
               <p className="break-words text-sm text-muted-foreground">
                 {emp.id} • {deptLabel}
@@ -191,7 +195,8 @@ const EmployeeMobileCard = React.memo<EmployeeItemProps>(
 EmployeeMobileCard.displayName = "EmployeeMobileCard";
 
 export const EmployeesPage: React.FC = () => {
-  const { t, translateDept, translateDesignation, formatText } = useLanguage();
+  const { t, translateDept, translateDesignation, translateName, formatText } =
+    useLanguage();
   const { showToast } = useToast();
   const isDesktop = useMediaQuery("(min-width: 1280px)");
 
@@ -224,7 +229,7 @@ export const EmployeesPage: React.FC = () => {
       if (statusFilter !== "ALL" && emp.status !== statusFilter) return false;
       if (!q) return true;
       return (
-        emp.fullName.toLowerCase().includes(q) ||
+        matchesNameSearch(emp.fullName, q, emp.fullNameTa) ||
         emp.id.toLowerCase().includes(q) ||
         emp.phone.toLowerCase().includes(q) ||
         emp.biometricId.toLowerCase().includes(q) ||
@@ -377,6 +382,7 @@ export const EmployeesPage: React.FC = () => {
                     <EmployeeDesktopRow
                       key={emp.id}
                       emp={emp}
+                      displayName={translateName(emp.fullName, emp.fullNameTa)}
                       deptLabel={translateDept(emp.department)}
                       designationLabel={translateDesignation(emp.designation)}
                       viewLabel={t.app.view}
@@ -396,6 +402,7 @@ export const EmployeesPage: React.FC = () => {
                 <EmployeeMobileCard
                   key={emp.id}
                   emp={emp}
+                  displayName={translateName(emp.fullName, emp.fullNameTa)}
                   deptLabel={translateDept(emp.department)}
                   designationLabel={translateDesignation(emp.designation)}
                   viewLabel={t.app.view}
@@ -464,7 +471,10 @@ export const EmployeesPage: React.FC = () => {
         description={
           deleteTarget
             ? formatText(t.employees.deleteMessage, {
-                name: deleteTarget.fullName,
+                name: translateName(
+                  deleteTarget.fullName,
+                  deleteTarget.fullNameTa
+                ),
                 id: deleteTarget.id,
               })
             : ""

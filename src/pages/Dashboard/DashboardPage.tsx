@@ -50,7 +50,7 @@ const AttendanceFormModal = lazy(() =>
 );
 
 export const DashboardPage: React.FC = () => {
-  const { language, t, translateDept, formatText } = useLanguage();
+  const { language, t, translateDept, translateName, translateDeviceName, formatText } = useLanguage();
   const { theme } = useTheme();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -415,7 +415,7 @@ export const DashboardPage: React.FC = () => {
               >
                 <div className="min-w-[155px] flex-1">
                   <p className="break-words text-sm font-bold leading-snug text-foreground">
-                    {dev.name}
+                    {translateDeviceName(dev.name)}
                   </p>
                   <p className="break-words text-xs text-muted-foreground">
                     {dev.model} • {dev.ipAddress}
@@ -486,7 +486,7 @@ export const DashboardPage: React.FC = () => {
                           to={`/employees/${employee.id}`}
                           className="block break-words text-sm font-bold leading-snug text-foreground hover:text-primary transition-colors"
                         >
-                          {employee.fullName}
+                          {translateName(employee.fullName, employee.fullNameTa)}
                         </Link>
                         <p className="break-words text-xs leading-snug text-muted-foreground">
                           {translateDept(employee.department)} •{" "}
@@ -543,7 +543,7 @@ export const DashboardPage: React.FC = () => {
                         />
                         <div className="min-w-0 flex-1">
                           <p className="break-words text-sm font-bold text-foreground">
-                            {employee.fullName} ({employee.id})
+                            {translateName(employee.fullName, employee.fullNameTa)} ({employee.id})
                           </p>
                           <p className="flex items-center gap-1 text-xs text-muted-foreground">
                             <Phone className="h-3 w-3 shrink-0" />
