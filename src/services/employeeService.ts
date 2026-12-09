@@ -2,12 +2,40 @@ import { INITIAL_EMPLOYEES } from "@/data/employees";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
 import type { Employee } from "@/types";
 
+const ACTIVE65_MIGRATION_KEY = "vsg_hrms_active65_migrated_v1";
+
 export const employeeService = {
   getAll(): Employee[] {
-    return storageService.get<Employee[]>(
+    const list = storageService.get<Employee[]>(
       STORAGE_KEYS.EMPLOYEES,
       () => INITIAL_EMPLOYEES
     );
+    try {
+      if (
+        typeof localStorage !== "undefined" &&
+        !localStorage.getItem(ACTIVE65_MIGRATION_KEY)
+      ) {
+        let changed = false;
+        const migrated = list.map((emp) => {
+          if (
+            (emp.id === "VSG015" || emp.id === "VSG038") &&
+            emp.status === "Inactive"
+          ) {
+            changed = true;
+            return { ...emp, status: "Active" as const };
+          }
+          return emp;
+        });
+        localStorage.setItem(ACTIVE65_MIGRATION_KEY, "1");
+        if (changed) {
+          storageService.set(STORAGE_KEYS.EMPLOYEES, migrated);
+          return migrated;
+        }
+      }
+    } catch {
+      // ignore storage access issues in non-browser contexts
+    }
+    return list;
   },
 
   getById(id: string): Employee | undefined {

@@ -1,4 +1,5 @@
 import {
+  generateAttendanceForDate,
   generateInitialAttendance,
   getInitialHolidays,
 } from "@/data/attendance";
@@ -17,11 +18,41 @@ import {
   getTodayISO,
 } from "@/utils/dateFormatter";
 
+const SEEDED_DATE_KEY = "vsg_hrms_attendance_seeded_date";
+
 export const attendanceService = {
   getAll(): AttendanceRecord[] {
-    return storageService.get<AttendanceRecord[]>(STORAGE_KEYS.ATTENDANCE, () =>
-      generateInitialAttendance(employeeService.getAll())
+    const all = storageService.get<AttendanceRecord[]>(
+      STORAGE_KEYS.ATTENDANCE,
+      () => generateInitialAttendance(employeeService.getAll())
     );
+    const today = getTodayISO();
+    try {
+      const hasToday = all.some((rec) => rec.date === today);
+      const lastSeeded =
+        typeof localStorage !== "undefined"
+          ? localStorage.getItem(SEEDED_DATE_KEY)
+          : null;
+      if (!hasToday && lastSeeded !== today) {
+        const todayRecords = generateAttendanceForDate(
+          employeeService.getAll(),
+          today,
+          0
+        );
+        const merged = [...todayRecords, ...all];
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(SEEDED_DATE_KEY, today);
+        }
+        storageService.set(STORAGE_KEYS.ATTENDANCE, merged);
+        return merged;
+      }
+      if (typeof localStorage !== "undefined" && !lastSeeded) {
+        localStorage.setItem(SEEDED_DATE_KEY, today);
+      }
+    } catch {
+      // ignore non-browser storage errors
+    }
+    return all;
   },
 
   getByDate(date: string): AttendanceRecord[] {
@@ -156,6 +187,9 @@ export const attendanceService = {
 
   reset(): AttendanceRecord[] {
     const initial = generateInitialAttendance(employeeService.getAll());
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(SEEDED_DATE_KEY, getTodayISO());
+    }
     storageService.set(STORAGE_KEYS.ATTENDANCE, initial);
     storageService.set(STORAGE_KEYS.HOLIDAYS, getInitialHolidays());
     return initial;

@@ -168,7 +168,7 @@ export const INITIAL_EMPLOYEES: Employee[] = RAW_ROSTER.map(({ rNo, name }) => {
   const phoneSuffix = String(40100 + rNo * 137).padStart(5, "0").slice(0, 5);
   const phonePrefix = rNo % 2 === 0 ? "98422" : "97894";
   const role = getRoleProfile(rNo);
-  const status = rNo === 15 || rNo === 38 ? "Inactive" : "Active";
+  const status = "Active" as const;
 
   return {
     id,

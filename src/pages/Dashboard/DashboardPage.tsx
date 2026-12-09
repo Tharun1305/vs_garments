@@ -183,8 +183,8 @@ export const DashboardPage: React.FC = () => {
   const summaryCards = [
     {
       title: t.dashboard.totalEmployees,
-      value: String(data.activeEmployees.length),
-      hint: t.dashboard.activeStaffHint,
+      value: String(data.employees.length),
+      hint: `${data.activeEmployees.length} ${t.dashboard.activeStaffHint}`,
       icon: Users,
       iconClass: "border border-border bg-muted text-foreground",
       to: "/employees",
