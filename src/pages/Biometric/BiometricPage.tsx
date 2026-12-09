@@ -5,6 +5,7 @@ import {
   Pencil,
   RefreshCw,
   Router,
+  Search,
 } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -35,6 +36,7 @@ import { useToast } from "@/hooks/useToast";
 import { biometricService } from "@/services/biometricService";
 import type { BiometricDevice } from "@/types";
 import { formatDateTimeDDMMYYYY } from "@/utils/dateFormatter";
+import { matchesNameSearch } from "@/utils/tamilNames";
 
 const DeviceFormModal = lazy(() =>
   import("@/components/forms/DeviceFormModal").then((m) => ({
@@ -54,6 +56,7 @@ export const BiometricPage: React.FC = () => {
     null
   );
   const [logsDevice, setLogsDevice] = useState<BiometricDevice | null>(null);
+  const [logSearch, setLogSearch] = useState("");
   const [routerIpInput, setRouterIpInput] = useState(() =>
     biometricService.getRouterIp()
   );
@@ -105,10 +108,23 @@ export const BiometricPage: React.FC = () => {
     return biometricService.getLogs(logsDevice.deviceId);
   }, [logsDevice, refreshTick]);
 
+  const filteredLogs = useMemo(() => {
+    const q = logSearch.trim().toLowerCase();
+    if (!q) return deviceLogs;
+    return deviceLogs.filter(
+      (log) =>
+        matchesNameSearch(log.employeeName, q) ||
+        log.employeeId.toLowerCase().includes(q) ||
+        log.biometricId.toLowerCase().includes(q)
+    );
+  }, [deviceLogs, logSearch]);
+
   const handleSyncDevice = (device: BiometricDevice) => {
     if (device.status === "Disconnected" || device.status === "Error") {
       showToast(
-        formatText(t.biometric.toast.syncDisconnected, { name: device.name }),
+        formatText(t.biometric.toast.syncDisconnected, {
+          name: translateDeviceName(device.name),
+        }),
         "warning"
       );
       return;
@@ -121,13 +137,15 @@ export const BiometricPage: React.FC = () => {
         showToast(
           formatText(t.biometric.toast.syncSuccess, {
             count: res.syncedCount,
-            name: device.name,
+            name: translateDeviceName(device.name),
           }),
           "success"
         );
       } catch {
         showToast(
-          formatText(t.biometric.toast.syncDisconnected, { name: device.name }),
+          formatText(t.biometric.toast.syncDisconnected, {
+            name: translateDeviceName(device.name),
+          }),
           "warning"
         );
       } finally {
@@ -333,20 +351,44 @@ export const BiometricPage: React.FC = () => {
       <Dialog
         open={Boolean(logsDevice)}
         onOpenChange={(open) => {
-          if (!open) setLogsDevice(null);
+          if (!open) {
+            setLogsDevice(null);
+            setLogSearch("");
+          }
         }}
       >
         <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>
-              {t.biometric.logsModal.title} — {logsDevice?.name}
+              {t.biometric.logsModal.title} —{" "}
+              {logsDevice ? translateDeviceName(logsDevice.name) : ""}
             </DialogTitle>
             <DialogDescription>
               {t.biometric.logsModal.subtitle} ({logsDevice?.deviceId})
             </DialogDescription>
           </DialogHeader>
 
-          {deviceLogs.length === 0 ? (
+          {deviceLogs.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="relative min-w-[200px] flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={logSearch}
+                  onChange={(e) => setLogSearch(e.target.value)}
+                  placeholder={t.app.searchPlaceholder}
+                  className="pl-9"
+                />
+              </div>
+              <span className="text-xs font-medium text-muted-foreground">
+                {formatText(t.employees.totalShowing, {
+                  count: filteredLogs.length,
+                  total: deviceLogs.length,
+                })}
+              </span>
+            </div>
+          )}
+
+          {filteredLogs.length === 0 ? (
             <EmptyState title={t.biometric.logsModal.noLogs} />
           ) : isSmUp ? (
             <Table>
@@ -360,7 +402,7 @@ export const BiometricPage: React.FC = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {deviceLogs.map((log) => (
+                {filteredLogs.map((log) => (
                   <TableRow key={log.id}>
                     <TableCell className="font-semibold">
                       {log.biometricId}
@@ -391,7 +433,7 @@ export const BiometricPage: React.FC = () => {
           ) : (
             /* Mobile Punch Log Cards */
             <div className="space-y-2.5">
-              {deviceLogs.map((log) => (
+              {filteredLogs.map((log) => (
                 <div
                   key={log.id}
                   className="rounded-lg border border-border bg-muted/20 p-3 space-y-1.5"

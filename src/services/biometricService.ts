@@ -106,10 +106,31 @@ export const biometricService = {
   },
 
   getLogs(deviceId?: string): BiometricPunchLog[] {
-    const logs = storageService.get<BiometricPunchLog[]>(
+    const allEmployees = employeeService.getAll();
+    const activeEmployees = allEmployees.filter((e) => e.status === "Active");
+    const staffPool = activeEmployees.length > 0 ? activeEmployees : allEmployees;
+    const primaryDevice = this.getDevices()[0] ?? INITIAL_BIOMETRIC_DEVICES[0];
+
+    let logs = storageService.get<BiometricPunchLog[]>(
       STORAGE_KEYS.PUNCH_LOGS,
-      () => generateInitialPunchLogs(employeeService.getAll())
+      () => generateInitialPunchLogs(staffPool, primaryDevice)
     );
+
+    const today = getTodayISO();
+    const todayLogs = logs.filter((l) => l.punchTime.startsWith(today));
+    const loggedTodayIds = new Set(todayLogs.map((l) => l.employeeId));
+    const missingTodayLogs = generateInitialPunchLogs(
+      staffPool,
+      primaryDevice
+    ).filter((log) => !loggedTodayIds.has(log.employeeId));
+
+    if (missingTodayLogs.length > 0) {
+      const olderLogs = logs.filter((l) => !l.punchTime.startsWith(today));
+      const maxLogs = Math.max(300, staffPool.length * 4);
+      logs = [...todayLogs, ...missingTodayLogs, ...olderLogs].slice(0, maxLogs);
+      storageService.set(STORAGE_KEYS.PUNCH_LOGS, logs);
+    }
+
     if (!deviceId) return logs;
     return logs.filter((l) => l.deviceId === deviceId);
   },
@@ -232,7 +253,11 @@ export const biometricService = {
       totalPunchRecords: device.totalPunchRecords + syncedDisplayCount,
     });
 
-    storageService.set(STORAGE_KEYS.PUNCH_LOGS, [...newLogs, ...existingLogs].slice(0, 100));
+    const maxLogs = Math.max(300, activeEmployees.length * 5);
+    storageService.set(
+      STORAGE_KEYS.PUNCH_LOGS,
+      [...newLogs, ...existingLogs].slice(0, maxLogs)
+    );
 
     return {
       device: updatedDevice,

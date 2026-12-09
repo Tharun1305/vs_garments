@@ -18,21 +18,27 @@ export const INITIAL_BIOMETRIC_DEVICES: BiometricDevice[] = [
 ];
 
 export function generateInitialPunchLogs(
-  employees: Employee[]
+  employees: Employee[],
+  device: Pick<BiometricDevice, "deviceId" | "name"> = INITIAL_BIOMETRIC_DEVICES[0]
 ): BiometricPunchLog[] {
   const today = getTodayISO();
-  const sampleStaff = employees.slice(0, 12);
-  const dev = INITIAL_BIOMETRIC_DEVICES[0];
-  return sampleStaff.map((emp, idx) => {
-    const min = String(47 + (idx % 12)).padStart(2, "0");
+  const activeStaff = employees.filter((e) => e.status === "Active");
+  const staffToLog = activeStaff.length > 0 ? activeStaff : employees;
+
+  return staffToLog.map((emp, idx) => {
+    const totalSeconds = 8 * 3600 + 30 * 60 + idx * 25;
+    const hh = String(Math.floor(totalSeconds / 3600)).padStart(2, "0");
+    const mm = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, "0");
+    const ss = String(totalSeconds % 60).padStart(2, "0");
+
     return {
       id: `LOG-${today}-${emp.id}`,
-      deviceId: dev.deviceId,
-      deviceName: dev.name,
+      deviceId: device.deviceId,
+      deviceName: device.name,
       biometricId: emp.biometricId,
       employeeId: emp.id,
       employeeName: emp.fullName,
-      punchTime: `${today} 08:${min}:14`,
+      punchTime: `${today} ${hh}:${mm}:${ss}`,
       punchType: "IN",
       verifyMode: idx % 3 === 0 ? "Face" : "Fingerprint",
     };
