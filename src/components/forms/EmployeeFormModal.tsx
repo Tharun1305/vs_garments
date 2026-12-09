@@ -60,9 +60,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           .string()
           .trim()
           .min(2, t.employees.validation.biometricRequired),
-        monthlySalary: z.coerce
-          .number()
-          .min(1, t.employees.validation.salaryRequired),
+        monthlySalary: z.coerce.number().min(0).default(0),
         status: z.enum(["Active", "Inactive"]),
         shift: z.string().optional(),
       }),
@@ -87,7 +85,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
       address: "",
       joiningDate: getTodayISO(),
       biometricId: "",
-      monthlySalary: 14500,
+      monthlySalary: 0,
       status: "Active",
       shift: settings.working.shifts[0]?.name || "General Shift (09:00 - 18:00)",
     },
@@ -119,7 +117,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
         address: "",
         joiningDate: getTodayISO(),
         biometricId: employeeService.getNextBiometricId(),
-        monthlySalary: 14500,
+        monthlySalary: 0,
         status: "Active",
         shift:
           settings.working.shifts[0]?.name || "General Shift (09:00 - 18:00)",
@@ -330,30 +328,20 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
             </div>
           </div>
 
-          {/* Section 3: Salary & Status */}
+          {/* Section 3: Shift Wage Policy & Status */}
           <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-4">
             <h4 className="text-sm font-semibold text-foreground">
               {t.employees.form.sectionSalary}
             </h4>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="emp-salary">
-                  {t.employees.form.monthlySalary}
-                </Label>
-                <Input
-                  id="emp-salary"
-                  type="number"
-                  min={0}
-                  step={100}
-                  {...register("monthlySalary")}
-                />
-                {errors.monthlySalary && (
-                  <p className="text-sm font-medium text-destructive">
-                    {errors.monthlySalary.message}
-                  </p>
-                )}
-              </div>
-
+            <div className="rounded-lg border border-border bg-background px-3.5 py-2.5 text-xs sm:text-sm">
+              <p className="font-semibold text-[#3478F6]">
+                {t.employees.form.wagePolicyTitle}
+              </p>
+              <p className="mt-0.5 text-muted-foreground">
+                {t.employees.form.wagePolicyDesc}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="emp-status">{t.employees.form.status}</Label>
                 <Select id="emp-status" {...register("status")}>

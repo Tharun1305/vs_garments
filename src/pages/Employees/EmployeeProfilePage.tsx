@@ -82,6 +82,19 @@ export const EmployeeProfilePage: React.FC = () => {
   const absentCount = attendanceHistory.filter(
     (a) => a.status === "Absent"
   ).length;
+  const shift1Count = attendanceHistory.filter(
+    (a) => a.shiftBreakdown === "Shift 1"
+  ).length;
+  const shift2Count = attendanceHistory.filter(
+    (a) => a.shiftBreakdown === "Shift 2"
+  ).length;
+  const bothShiftsCount = attendanceHistory.filter(
+    (a) => a.shiftBreakdown === "Both"
+  ).length;
+  const totalEarnedWage = attendanceHistory.reduce(
+    (sum, a) => sum + (a.dailyWage || 0),
+    0
+  );
 
   return (
     <div className="space-y-6">
@@ -131,10 +144,10 @@ export const EmployeeProfilePage: React.FC = () => {
 
             <div className="rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-left sm:text-right">
               <p className="text-xs text-muted-foreground">
-                {t.employees.table.salary}
+                {t.employees.profile.totalEarnedWage}
               </p>
-              <p className="text-lg sm:text-xl font-bold text-foreground tabular-nums">
-                {formatCurrencyINR(employee.monthlySalary)}
+              <p className="text-lg sm:text-xl font-bold text-[#3478F6] tabular-nums">
+                {formatCurrencyINR(totalEarnedWage)}
               </p>
             </div>
           </div>
@@ -230,7 +243,7 @@ export const EmployeeProfilePage: React.FC = () => {
               <CardTitle>{t.employees.profile.attendanceHistory}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
                 <div className="min-w-0 rounded-lg border border-border bg-muted/40 p-2.5 sm:p-3 text-center">
                   <p className="break-words text-[11px] sm:text-xs font-medium text-muted-foreground">
                     {t.attendance.summary.present}
@@ -255,6 +268,30 @@ export const EmployeeProfilePage: React.FC = () => {
                     {absentCount}
                   </p>
                 </div>
+                <div className="min-w-0 rounded-lg border border-border bg-muted/40 p-2.5 sm:p-3 text-center">
+                  <p className="break-words text-[11px] sm:text-xs font-medium text-muted-foreground">
+                    {t.employees.profile.shift1Days}
+                  </p>
+                  <p className="text-lg sm:text-xl font-bold text-foreground">
+                    {shift1Count}
+                  </p>
+                </div>
+                <div className="min-w-0 rounded-lg border border-border bg-muted/40 p-2.5 sm:p-3 text-center">
+                  <p className="break-words text-[11px] sm:text-xs font-medium text-muted-foreground">
+                    {t.employees.profile.shift2Days}
+                  </p>
+                  <p className="text-lg sm:text-xl font-bold text-foreground">
+                    {shift2Count}
+                  </p>
+                </div>
+                <div className="min-w-0 rounded-lg border border-border bg-muted/40 p-2.5 sm:p-3 text-center">
+                  <p className="break-words text-[11px] sm:text-xs font-medium text-muted-foreground">
+                    {t.employees.profile.bothShiftsDays}
+                  </p>
+                  <p className="text-lg sm:text-xl font-bold text-[#3478F6]">
+                    {bothShiftsCount}
+                  </p>
+                </div>
               </div>
 
               {attendanceHistory.length === 0 ? (
@@ -267,7 +304,7 @@ export const EmployeeProfilePage: React.FC = () => {
                       <TableHead>{t.attendance.table.checkIn}</TableHead>
                       <TableHead>{t.attendance.table.checkOut}</TableHead>
                       <TableHead>{t.attendance.table.workingHours}</TableHead>
-                      <TableHead>{t.attendance.table.overtime}</TableHead>
+                      <TableHead>{t.attendance.table.shiftWage}</TableHead>
                       <TableHead>{t.attendance.table.status}</TableHead>
                       <TableHead>{t.attendance.table.source}</TableHead>
                     </TableRow>
@@ -283,8 +320,9 @@ export const EmployeeProfilePage: React.FC = () => {
                         <TableCell>
                           {rec.workingHours} {t.app.hrs}
                         </TableCell>
-                        <TableCell>
-                          {rec.overtimeHours} {t.app.hrs}
+                        <TableCell className="font-semibold text-[#3478F6]">
+                          {t.attendance.shifts[rec.shiftBreakdown || "None"]} •{" "}
+                          {formatCurrencyINR(rec.dailyWage || 0)}
                         </TableCell>
                         <TableCell>
                           <AttendanceStatusBadge status={rec.status} />
@@ -333,9 +371,10 @@ export const EmployeeProfilePage: React.FC = () => {
                           </strong>
                         </span>
                         <span className="min-w-0 break-words">
-                          {t.attendance.table.overtime}:{" "}
-                          <strong className="text-emerald-600 dark:text-emerald-400">
-                            {rec.overtimeHours} {t.app.hrs}
+                          {t.attendance.table.shiftWage}:{" "}
+                          <strong className="text-[#3478F6]">
+                            {t.attendance.shifts[rec.shiftBreakdown || "None"]} •{" "}
+                            {formatCurrencyINR(rec.dailyWage || 0)}
                           </strong>
                         </span>
                       </div>

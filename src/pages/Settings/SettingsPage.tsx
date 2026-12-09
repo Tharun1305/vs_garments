@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import {
   Building2,
   Clock,
+  IndianRupee,
   Plus,
   RotateCcw,
   Save,
@@ -26,6 +27,7 @@ import { useToast } from "@/hooks/useToast";
 import { resetAllDemoData } from "@/services/resetService";
 import { settingsService } from "@/services/settingsService";
 import type { AppSettings } from "@/types";
+import { formatCurrencyINR } from "@/utils/dateFormatter";
 
 const WEEKDAY_LIST = [
   "Sunday",
@@ -383,8 +385,157 @@ export const SettingsPage: React.FC = () => {
           </Card>
         </TabsContent>
 
-        {/* 4. Attendance Rules */}
-        <TabsContent value="attendance">
+        {/* 4. Attendance & Shift Wage Rules */}
+        <TabsContent value="attendance" className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <IndianRupee className="h-4 w-4 text-[#3478F6]" />
+                <span>{t.settings.salary.shiftRulesTitle}</span>
+              </CardTitle>
+              <p className="text-xs sm:text-sm text-muted-foreground">
+                {t.settings.salary.shiftRulesSubtitle}
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label>{t.settings.salary.shift1MaxIn}</Label>
+                  <Input
+                    type="time"
+                    value={settings.salary.shiftWageRules.shift1MaxCheckIn}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        salary: {
+                          ...prev.salary,
+                          shiftWageRules: {
+                            ...prev.salary.shiftWageRules,
+                            shift1MaxCheckIn: e.target.value,
+                          },
+                        },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{t.settings.salary.shift1MinOut}</Label>
+                  <Input
+                    type="time"
+                    value={settings.salary.shiftWageRules.shift1MinCheckOut}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        salary: {
+                          ...prev.salary,
+                          shiftWageRules: {
+                            ...prev.salary.shiftWageRules,
+                            shift1MinCheckOut: e.target.value,
+                          },
+                        },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{t.settings.salary.shift1Pay}</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={settings.salary.shiftWageRules.shift1Pay}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        salary: {
+                          ...prev.salary,
+                          shiftWageRules: {
+                            ...prev.salary.shiftWageRules,
+                            shift1Pay: Math.max(0, Number(e.target.value) || 0),
+                          },
+                        },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{t.settings.salary.shift2MaxIn}</Label>
+                  <Input
+                    type="time"
+                    value={settings.salary.shiftWageRules.shift2MaxCheckIn}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        salary: {
+                          ...prev.salary,
+                          shiftWageRules: {
+                            ...prev.salary.shiftWageRules,
+                            shift2MaxCheckIn: e.target.value,
+                          },
+                        },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{t.settings.salary.shift2MinOut}</Label>
+                  <Input
+                    type="time"
+                    value={settings.salary.shiftWageRules.shift2MinCheckOut}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        salary: {
+                          ...prev.salary,
+                          shiftWageRules: {
+                            ...prev.salary.shiftWageRules,
+                            shift2MinCheckOut: e.target.value,
+                          },
+                        },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{t.settings.salary.shift2Pay}</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={settings.salary.shiftWageRules.shift2Pay}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                          salary: {
+                            ...prev.salary,
+                            shiftWageRules: {
+                              ...prev.salary.shiftWageRules,
+                              shift2Pay: Math.max(0, Number(e.target.value) || 0),
+                            },
+                          },
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3.5 py-2.5 text-sm">
+                <span className="text-muted-foreground">
+                  {t.settings.salary.bothShiftsNote}
+                </span>
+                <strong className="text-[#3478F6]">
+                  {formatCurrencyINR(
+                    settings.salary.shiftWageRules.shift1Pay +
+                      settings.salary.shiftWageRules.shift2Pay
+                  )}
+                </strong>
+              </div>
+
+              <Button onClick={() => saveAll(settings)} className="w-full sm:w-auto">
+                <Save className="h-4 w-4" />
+                {t.settings.saveSection}
+              </Button>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle>{t.settings.tabs.attendance}</CardTitle>

@@ -13,8 +13,10 @@ import type {
   BiometricPunchLog,
 } from "@/types";
 import { getTodayISO } from "@/utils/dateFormatter";
+import { aggregateBiometricPunchesByEmployee } from "@/utils/salaryCalculator";
 
 const IPV4_REGEX = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+const PUNCH_PAIR_SEED_KEY = "vsg_hrms_punch_logs_inout_v1";
 
 export function isValidIPv4(ip: string): boolean {
   return IPV4_REGEX.test(ip.trim());
@@ -117,6 +119,32 @@ export const biometricService = {
     );
 
     const today = getTodayISO();
+
+    try {
+      if (
+        typeof localStorage !== "undefined" &&
+        !localStorage.getItem(PUNCH_PAIR_SEED_KEY)
+      ) {
+        const freshPaired = generateInitialPunchLogs(staffPool, primaryDevice);
+        const oldNonToday = logs.filter((l) => !l.punchTime.startsWith(today));
+        const customToday = logs.filter(
+          (l) =>
+            l.punchTime.startsWith(today) &&
+            !l.id.startsWith(`LOG-${today}-${l.employeeId}`)
+        );
+        const maxInit = Math.max(350, staffPool.length * 5);
+        const combined = [...customToday, ...freshPaired, ...oldNonToday];
+        logs = Array.from(new Map(combined.map((l) => [l.id, l])).values()).slice(
+          0,
+          maxInit
+        );
+        storageService.set(STORAGE_KEYS.PUNCH_LOGS, logs);
+        localStorage.setItem(PUNCH_PAIR_SEED_KEY, "1");
+      }
+    } catch {
+      // ignore non-browser storage issues
+    }
+
     const todayLogs = logs.filter((l) => l.punchTime.startsWith(today));
     const loggedTodayIds = new Set(todayLogs.map((l) => l.employeeId));
     const missingTodayLogs = generateInitialPunchLogs(
@@ -126,7 +154,7 @@ export const biometricService = {
 
     if (missingTodayLogs.length > 0) {
       const olderLogs = logs.filter((l) => !l.punchTime.startsWith(today));
-      const maxLogs = Math.max(300, staffPool.length * 4);
+      const maxLogs = Math.max(350, staffPool.length * 5);
       logs = [...todayLogs, ...missingTodayLogs, ...olderLogs].slice(0, maxLogs);
       storageService.set(STORAGE_KEYS.PUNCH_LOGS, logs);
     }
@@ -205,26 +233,32 @@ export const biometricService = {
     const markedSet = new Set(todayAttendance.map((r) => r.employeeId));
 
     const existingLogs = this.getLogs();
+    const pairedPunches = aggregateBiometricPunchesByEmployee(
+      existingLogs,
+      today
+    );
     const newLogs: BiometricPunchLog[] = [];
     let syncedCount = 0;
 
-    // 1. Mark any unmarked active employees as Biometric Present
+    // 1. Sync unmarked active employees from biometric punch pairs (never duplicates existing date records)
     for (const emp of activeEmployees) {
       if (!markedSet.has(emp.id)) {
+        const punched = pairedPunches.get(emp.id);
         attendanceService.upsertRecord({
           employeeId: emp.id,
           date: today,
           status: "Present",
-          checkIn: "08:55",
-          checkOut: "18:05",
+          checkIn: punched?.checkIn || "08:50",
+          checkOut: punched ? punched.checkOut : "18:05",
           source: "Biometric",
           notes: `Synced from ${device.deviceId}`,
+          correctedByAdmin: false,
         });
         syncedCount += 1;
       }
     }
 
-    // 2. Also add 5 realistic recent punch log records to simulate live pull
+    // 2. Append live verification pull for a few recently scanned employees (without duplicating date logs in UI)
     const sampleSubset = activeEmployees.slice(0, 5);
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, "0");
@@ -273,6 +307,13 @@ export const biometricService = {
       STORAGE_KEYS.PUNCH_LOGS,
       generateInitialPunchLogs(employeeService.getAll())
     );
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(PUNCH_PAIR_SEED_KEY, "1");
+      }
+    } catch {
+      // ignore non-browser storage errors
+    }
   },
 };
 

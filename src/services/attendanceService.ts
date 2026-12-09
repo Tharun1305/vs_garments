@@ -17,17 +17,73 @@ import {
   checkIsLate,
   getTodayISO,
 } from "@/utils/dateFormatter";
+import {
+  calculateShiftWage,
+  enrichAttendanceRecord,
+} from "@/utils/salaryCalculator";
 
 const SEEDED_DATE_KEY = "vsg_hrms_attendance_seeded_date";
+const SHIFT_WAGE_SEED_KEY = "vsg_hrms_shift_wage_v1";
+
+function deduplicateByEmployeeDate(
+  records: AttendanceRecord[]
+): AttendanceRecord[] {
+  const seen = new Set<string>();
+  const unique: AttendanceRecord[] = [];
+  for (const rec of records) {
+    const key = `${rec.employeeId}::${rec.date}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(rec);
+  }
+  return unique;
+}
 
 export const attendanceService = {
   getAll(): AttendanceRecord[] {
-    const all = storageService.get<AttendanceRecord[]>(
+    const rules = settingsService.get().salary.shiftWageRules;
+    let all = storageService.get<AttendanceRecord[]>(
       STORAGE_KEYS.ATTENDANCE,
       () => generateInitialAttendance(employeeService.getAll())
     );
     const today = getTodayISO();
+    let changed = false;
+
     try {
+      // One-time refresh of initial demo records so Shift 2 (₹130), Both Shifts (₹550),
+      // and Missing Punch examples appear cleanly for existing browser sessions.
+      if (
+        typeof localStorage !== "undefined" &&
+        !localStorage.getItem(SHIFT_WAGE_SEED_KEY)
+      ) {
+        const freshDemo = generateInitialAttendance(employeeService.getAll());
+        const demoMap = new Map(
+          freshDemo.map((r) => [`${r.employeeId}::${r.date}`, r])
+        );
+        const existingMap = new Map(
+          all.map((r) => [`${r.employeeId}::${r.date}`, r])
+        );
+        const upgraded: AttendanceRecord[] = [];
+        for (const [key, demoRec] of demoMap.entries()) {
+          const cur = existingMap.get(key);
+          // Preserve records manually edited by the user
+          if (cur && cur.correctedByAdmin) {
+            upgraded.push(cur);
+          } else {
+            upgraded.push(demoRec);
+          }
+          existingMap.delete(key);
+        }
+        // Keep any custom-date records not in the 15-day demo window
+        for (const extra of existingMap.values()) {
+          upgraded.push(extra);
+        }
+        all = upgraded;
+        changed = true;
+        localStorage.setItem(SHIFT_WAGE_SEED_KEY, "1");
+        localStorage.setItem(SEEDED_DATE_KEY, today);
+      }
+
       const hasToday = all.some((rec) => rec.date === today);
       const lastSeeded =
         typeof localStorage !== "undefined"
@@ -39,12 +95,11 @@ export const attendanceService = {
           today,
           0
         );
-        const merged = [...todayRecords, ...all];
+        all = [...todayRecords, ...all];
+        changed = true;
         if (typeof localStorage !== "undefined") {
           localStorage.setItem(SEEDED_DATE_KEY, today);
         }
-        storageService.set(STORAGE_KEYS.ATTENDANCE, merged);
-        return merged;
       }
       if (typeof localStorage !== "undefined" && !lastSeeded) {
         localStorage.setItem(SEEDED_DATE_KEY, today);
@@ -52,7 +107,17 @@ export const attendanceService = {
     } catch {
       // ignore non-browser storage errors
     }
-    return all;
+
+    const deduped = deduplicateByEmployeeDate(all);
+    if (deduped.length !== all.length) {
+      changed = true;
+    }
+
+    const enriched = deduped.map((rec) => enrichAttendanceRecord(rec, rules));
+    if (changed) {
+      storageService.set(STORAGE_KEYS.ATTENDANCE, enriched);
+    }
+    return enriched;
   },
 
   getByDate(date: string): AttendanceRecord[] {
@@ -65,6 +130,12 @@ export const attendanceService = {
       .sort((a, b) => b.date.localeCompare(a.date));
   },
 
+  getMissingPunchRecords(date?: string): AttendanceRecord[] {
+    return this.getAll().filter(
+      (rec) => rec.missingPunch && (!date || rec.date === date)
+    );
+  },
+
   upsertRecord(input: {
     employeeId: string;
     date: string;
@@ -73,26 +144,37 @@ export const attendanceService = {
     checkOut?: string;
     source: AttendanceSource;
     notes?: string;
+    correctedByAdmin?: boolean;
   }): AttendanceRecord {
     const settings = settingsService.get();
-    const cleanCheckIn =
-      input.status === "Present" || input.status === "Half Day"
-        ? input.checkIn || "09:00"
-        : "";
-    const cleanCheckOut =
-      input.status === "Present" || input.status === "Half Day"
-        ? input.checkOut || (input.status === "Half Day" ? "13:30" : "18:00")
-        : "";
+    const isWork = input.status === "Present" || input.status === "Half Day";
+    const cleanCheckIn = isWork
+      ? input.checkIn !== undefined
+        ? input.checkIn.trim()
+        : "09:00"
+      : "";
+    const cleanCheckOut = isWork
+      ? input.checkOut !== undefined
+        ? input.checkOut.trim()
+        : input.status === "Half Day"
+          ? "13:30"
+          : "18:00"
+      : "";
 
     const { workingHours, overtimeHours } = calculateWorkingHours(
       cleanCheckIn,
       cleanCheckOut,
       settings.attendance.standardDailyHours
     );
-    const { isLate, lateMinutes } =
-      input.status === "Present" || input.status === "Half Day"
-        ? checkIsLate(cleanCheckIn, settings.attendance.lateCutoffTime)
-        : { isLate: false, lateMinutes: 0 };
+    const { isLate, lateMinutes } = isWork
+      ? checkIsLate(cleanCheckIn, settings.attendance.lateCutoffTime)
+      : { isLate: false, lateMinutes: 0 };
+    const wage = calculateShiftWage(
+      cleanCheckIn,
+      cleanCheckOut,
+      input.status,
+      settings.salary.shiftWageRules
+    );
 
     const record: AttendanceRecord = {
       id: `ATT-${input.date}-${input.employeeId}`,
@@ -107,19 +189,16 @@ export const attendanceService = {
       isLate,
       lateMinutes,
       notes: input.notes || "",
+      ...wage,
+      correctedByAdmin:
+        input.correctedByAdmin ?? input.source === "Manual",
     };
 
     const all = this.getAll();
-    const existingIndex = all.findIndex(
-      (r) => r.employeeId === input.employeeId && r.date === input.date
+    const filtered = all.filter(
+      (r) => !(r.employeeId === input.employeeId && r.date === input.date)
     );
-
-    const next = [...all];
-    if (existingIndex >= 0) {
-      next[existingIndex] = record;
-    } else {
-      next.unshift(record);
-    }
+    const next = [record, ...filtered];
 
     storageService.set(STORAGE_KEYS.ATTENDANCE, next);
     return record;
@@ -132,7 +211,9 @@ export const attendanceService = {
     const settings = settingsService.get();
     const all = this.getAll();
     const existing = new Set(
-      all.filter((record) => record.date === date).map((record) => record.employeeId)
+      all
+        .filter((record) => record.date === date)
+        .map((record) => record.employeeId)
     );
 
     const { workingHours, overtimeHours } = calculateWorkingHours(
@@ -143,6 +224,12 @@ export const attendanceService = {
     const { isLate, lateMinutes } = checkIsLate(
       "09:00",
       settings.attendance.lateCutoffTime
+    );
+    const wage = calculateShiftWage(
+      "09:00",
+      "18:00",
+      "Present",
+      settings.salary.shiftWageRules
     );
 
     const added: AttendanceRecord[] = [];
@@ -161,12 +248,17 @@ export const attendanceService = {
           isLate,
           lateMinutes,
           notes: "Bulk marked present",
+          ...wage,
+          correctedByAdmin: true,
         });
       }
     }
 
     if (added.length > 0) {
-      storageService.set(STORAGE_KEYS.ATTENDANCE, [...added, ...all]);
+      storageService.set(
+        STORAGE_KEYS.ATTENDANCE,
+        deduplicateByEmployeeDate([...added, ...all])
+      );
     }
     return added.length;
   },

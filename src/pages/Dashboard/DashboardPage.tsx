@@ -1,10 +1,12 @@
 import React, { Suspense, lazy, useCallback, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
+  AlertTriangle,
   BarChart3,
   CalendarCheck,
   CalendarCheck2,
   Fingerprint,
+  IndianRupee,
   Phone,
   RefreshCw,
   UserCheck,
@@ -19,6 +21,7 @@ import {
   AttendanceStatusBadge,
   DeviceStatusBadge,
 } from "@/components/common/StatusBadge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useLanguage } from "@/hooks/useLanguage";
@@ -28,7 +31,9 @@ import { useToast } from "@/hooks/useToast";
 import { attendanceService } from "@/services/attendanceService";
 import { biometricService } from "@/services/biometricService";
 import { employeeService } from "@/services/employeeService";
+import type { AttendanceRecord } from "@/types";
 import {
+  formatCurrencyINR,
   formatDateDDMMYYYY,
   formatDateTimeDDMMYYYY,
   getTodayISO,
@@ -58,6 +63,8 @@ export const DashboardPage: React.FC = () => {
   const [refreshTick, setRefreshTick] = useState(0);
   const [addEmpOpen, setAddEmpOpen] = useState(false);
   const [markAttOpen, setMarkAttOpen] = useState(false);
+  const [editingAttendance, setEditingAttendance] =
+    useState<AttendanceRecord | null>(null);
   const [syncingDeviceId, setSyncingDeviceId] = useState<string | null>(null);
 
   const today = getTodayISO();
@@ -76,7 +83,19 @@ export const DashboardPage: React.FC = () => {
       (r) => r.status === "Present" || r.status === "Half Day"
     );
     const absentRecords = todayAttendance.filter((r) => r.status === "Absent");
+    const missingPunchRecords = todayAttendance.filter((r) => r.missingPunch);
     const primaryDevice = devices[0] || null;
+
+    let todayPayable = 0;
+    let shift1Count = 0;
+    let shift2Count = 0;
+    let bothShiftsCount = 0;
+    for (const r of todayAttendance) {
+      todayPayable += r.dailyWage || 0;
+      if (r.shiftBreakdown === "Both") bothShiftsCount += 1;
+      else if (r.shiftBreakdown === "Shift 1") shift1Count += 1;
+      else if (r.shiftBreakdown === "Shift 2") shift2Count += 1;
+    }
 
     const empMap = new Map(employees.map((e) => [e.id, e]));
 
@@ -124,6 +143,13 @@ export const DashboardPage: React.FC = () => {
       absentList: absentRecords
         .map((r) => ({ record: r, employee: empMap.get(r.employeeId) }))
         .filter((x) => Boolean(x.employee)),
+      missingPunchList: missingPunchRecords
+        .map((r) => ({ record: r, employee: empMap.get(r.employeeId) }))
+        .filter((x) => Boolean(x.employee)),
+      todayPayable,
+      shift1Count,
+      shift2Count,
+      bothShiftsCount,
       recentCheckins: presentRecords
         .slice(0, 5)
         .map((r) => ({ record: r, employee: empMap.get(r.employeeId) }))
@@ -207,6 +233,14 @@ export const DashboardPage: React.FC = () => {
       to: "/attendance",
     },
     {
+      title: t.dashboard.todaysPayable,
+      value: formatCurrencyINR(data.todayPayable),
+      hint: t.dashboard.todaysPayableHint,
+      icon: IndianRupee,
+      iconClass: "border border-border bg-muted text-[#3478F6]",
+      to: "/reports",
+    },
+    {
       title: t.dashboard.biometricOnline,
       value: data.primaryDevice
         ? t.biometric.statuses[data.primaryDevice.status]
@@ -226,8 +260,8 @@ export const DashboardPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader title={t.dashboard.title} />
 
-      {/* Four Equal-Sized KPI Cards (1-col compact horizontal on <412px, 2-col on 412px+, 4-col on xl+) */}
-      <div className="grid grid-cols-1 min-[412px]:grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">
+      {/* Five KPI Cards (1-col <412px, 2-col 412px+, 5-col xl+) */}
+      <div className="grid grid-cols-1 min-[412px]:grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-5">
         {summaryCards.map((card) => {
           const Icon = card.icon;
           return (
@@ -298,7 +332,10 @@ export const DashboardPage: React.FC = () => {
             <Button
               variant="outline"
               className="min-h-[40px] h-auto min-w-0 w-full flex-row justify-start min-[390px]:justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium"
-              onClick={() => setMarkAttOpen(true)}
+              onClick={() => {
+                setEditingAttendance(null);
+                setMarkAttOpen(true);
+              }}
             >
               <CalendarCheck2 className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="break-words leading-snug">{t.dashboard.markAttendance}</span>
@@ -322,6 +359,116 @@ export const DashboardPage: React.FC = () => {
           </div>
         </CardContent>
       </Card>
+
+      {/* Today's Shift Wage Breakdown & Missing Biometric Punch Alerts */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <Card className="min-w-0">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
+            <CardTitle className="flex items-center gap-2 text-base font-bold">
+              <IndianRupee className="h-4 w-4 text-[#3478F6]" />
+              <span>{t.dashboard.shiftWageSummary}</span>
+            </CardTitle>
+            <Badge variant="outline" className="text-[11px]">
+              {t.dashboard.wageModeBadge}
+            </Badge>
+          </CardHeader>
+          <CardContent className="grid grid-cols-3 gap-2.5">
+            <div className="rounded-lg border border-border bg-muted/30 p-3 text-center">
+              <p className="text-xs font-medium text-muted-foreground">
+                {t.dashboard.shift1CountLabel}
+              </p>
+              <p className="mt-1 text-xl font-bold text-foreground tabular-nums">
+                {data.shift1Count}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-muted/30 p-3 text-center">
+              <p className="text-xs font-medium text-muted-foreground">
+                {t.dashboard.shift2CountLabel}
+              </p>
+              <p className="mt-1 text-xl font-bold text-foreground tabular-nums">
+                {data.shift2Count}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-muted/30 p-3 text-center">
+              <p className="text-xs font-medium text-muted-foreground">
+                {t.dashboard.bothShiftsCountLabel}
+              </p>
+              <p className="mt-1 text-xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                {data.bothShiftsCount}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card
+          className={
+            data.missingPunchList.length > 0
+              ? "min-w-0 border-amber-500/40"
+              : "min-w-0"
+          }
+        >
+          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
+            <CardTitle className="flex items-center gap-2 text-base font-bold">
+              <AlertTriangle
+                className={
+                  data.missingPunchList.length > 0
+                    ? "h-4 w-4 text-amber-500"
+                    : "h-4 w-4 text-muted-foreground"
+                }
+              />
+              <span>{t.dashboard.missingPunchAlerts}</span>
+            </CardTitle>
+            <Badge
+              variant={
+                data.missingPunchList.length > 0 ? "warning" : "secondary"
+              }
+            >
+              {data.missingPunchList.length}
+            </Badge>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {data.missingPunchList.length === 0 ? (
+              <p className="rounded-lg border border-border bg-muted/30 px-3 py-4 text-center text-sm text-muted-foreground">
+                {t.dashboard.noMissingPunches}
+              </p>
+            ) : (
+              data.missingPunchList.map(({ record, employee }) =>
+                employee ? (
+                  <div
+                    key={record.id}
+                    className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-sm font-bold text-foreground">
+                        {translateName(employee.fullName, employee.fullNameTa)} ({employee.id})
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {t.attendance.table.checkIn}:{" "}
+                        <strong>{record.checkIn || "-"}</strong> •{" "}
+                        {t.attendance.table.checkOut}:{" "}
+                        <strong className="text-amber-600 dark:text-amber-400">
+                          {record.checkOut || "-"}
+                        </strong>
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 px-2.5 text-xs"
+                      onClick={() => {
+                        setEditingAttendance(record);
+                        setMarkAttOpen(true);
+                      }}
+                    >
+                      {t.dashboard.fixPunch}
+                    </Button>
+                  </div>
+                ) : null
+              )
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
       {/* Main Section: 7-Day Attendance Chart & Biometric Device Status */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[13fr_7fr]">
@@ -496,6 +643,9 @@ export const DashboardPage: React.FC = () => {
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="outline" className="font-semibold">
+                        {formatCurrencyINR(record.dailyWage || 0)}
+                      </Badge>
                       <AttendanceStatusBadge status={record.status} />
                       <AttendanceSourceBadge source={record.source} />
                     </div>
@@ -611,10 +761,17 @@ export const DashboardPage: React.FC = () => {
         <Suspense fallback={null}>
           <AttendanceFormModal
             open={markAttOpen}
-            onOpenChange={setMarkAttOpen}
+            onOpenChange={(open) => {
+              setMarkAttOpen(open);
+              if (!open) setEditingAttendance(null);
+            }}
             employees={data.employees}
             initialDate={today}
-            onSaved={() => setRefreshTick((v) => v + 1)}
+            editingRecord={editingAttendance}
+            onSaved={() => {
+              setEditingAttendance(null);
+              setRefreshTick((v) => v + 1);
+            }}
           />
         </Suspense>
       )}

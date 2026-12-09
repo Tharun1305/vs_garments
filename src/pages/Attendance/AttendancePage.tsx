@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Calendar as CalendarIcon,
   CheckCheck,
   Clock,
@@ -37,6 +38,7 @@ import { employeeService } from "@/services/employeeService";
 import type { AttendanceRecord, Employee } from "@/types";
 import { cn } from "@/utils/cn";
 import {
+  formatCurrencyINR,
   formatDateDDMMYYYY,
   getMonthOptions,
   getTodayISO,
@@ -57,12 +59,24 @@ interface AttendanceItemProps {
   record: AttendanceRecord | null;
   hrsLabel: string;
   lateLabel: string;
+  shiftLabel: string;
+  adminFixedLabel: string;
   actionLabel: string;
   onMark: (emp: Employee, rec: AttendanceRecord | null) => void;
 }
 
 const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
-  ({ employee, displayName, record, hrsLabel, lateLabel, actionLabel, onMark }) => (
+  ({
+    employee,
+    displayName,
+    record,
+    hrsLabel,
+    lateLabel,
+    shiftLabel,
+    adminFixedLabel,
+    actionLabel,
+    onMark,
+  }) => (
     <TableRow>
       <TableCell className="font-bold text-primary">{employee.id}</TableCell>
       <TableCell>
@@ -85,15 +99,35 @@ const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
           )}
         </div>
       </TableCell>
-      <TableCell>{record?.checkOut || "-"}</TableCell>
+      <TableCell>
+        <div className="flex items-center gap-1.5">
+          <span>{record?.checkOut || "-"}</span>
+          {record?.missingPunch && (
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+          )}
+        </div>
+      </TableCell>
       <TableCell>
         {record ? `${record.workingHours} ${hrsLabel}` : "-"}
       </TableCell>
-      <TableCell>
-        {record && record.overtimeHours > 0 ? (
-          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-            +{record.overtimeHours} {hrsLabel}
-          </span>
+      <TableCell className="whitespace-nowrap">
+        {record ? (
+          <div className="flex items-center gap-1.5">
+            <Badge
+              variant={
+                record.missingPunch
+                  ? "warning"
+                  : (record.dailyWage || 0) >= 550
+                    ? "success"
+                    : (record.dailyWage || 0) > 0
+                      ? "secondary"
+                      : "outline"
+              }
+              className="text-xs"
+            >
+              {shiftLabel} • {formatCurrencyINR(record.dailyWage || 0)}
+            </Badge>
+          </div>
         ) : (
           "-"
         )}
@@ -106,7 +140,18 @@ const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
         )}
       </TableCell>
       <TableCell>
-        {record ? <AttendanceSourceBadge source={record.source} /> : "-"}
+        {record ? (
+          <div className="flex items-center gap-1">
+            <AttendanceSourceBadge source={record.source} />
+            {record.correctedByAdmin && (
+              <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                {adminFixedLabel}
+              </Badge>
+            )}
+          </div>
+        ) : (
+          "-"
+        )}
       </TableCell>
       <TableCell className="text-right">
         <Button
@@ -128,7 +173,7 @@ interface AttendanceMobileProps extends AttendanceItemProps {
   checkInLabel: string;
   checkOutLabel: string;
   hoursLabel: string;
-  overtimeLabel: string;
+  shiftWageColLabel: string;
 }
 
 const AttendanceMobileCard = React.memo<AttendanceMobileProps>(
@@ -138,11 +183,13 @@ const AttendanceMobileCard = React.memo<AttendanceMobileProps>(
     record,
     hrsLabel,
     lateLabel,
+    shiftLabel,
+    adminFixedLabel,
     actionLabel,
     checkInLabel,
     checkOutLabel,
     hoursLabel,
-    overtimeLabel,
+    shiftWageColLabel,
     onMark,
   }) => (
     <Card className="cv-card">
@@ -168,6 +215,11 @@ const AttendanceMobileCard = React.memo<AttendanceMobileProps>(
               <>
                 <AttendanceStatusBadge status={record.status} />
                 <AttendanceSourceBadge source={record.source} />
+                {record.correctedByAdmin && (
+                  <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                    {adminFixedLabel}
+                  </Badge>
+                )}
               </>
             ) : (
               <Badge variant="outline">--</Badge>
@@ -196,10 +248,16 @@ const AttendanceMobileCard = React.memo<AttendanceMobileProps>(
             </strong>
           </div>
           <div className="min-w-0 break-words">
-            <span>{overtimeLabel}: </span>
-            <strong className="text-emerald-600 dark:text-emerald-400">
-              {record && record.overtimeHours > 0
-                ? `+${record.overtimeHours} ${hrsLabel}`
+            <span>{shiftWageColLabel}: </span>
+            <strong
+              className={
+                record?.missingPunch
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-[#3478F6]"
+              }
+            >
+              {record
+                ? `${shiftLabel} • ${formatCurrencyINR(record.dailyWage || 0)}`
                 : "-"}
             </strong>
           </div>
@@ -280,7 +338,9 @@ export const AttendancePage: React.FC = () => {
         record: recordMap.get(emp.id) || null,
       }))
       .filter(({ employee, record }) => {
-        if (statusFilter !== "ALL") {
+        if (statusFilter === "MISSING_PUNCH") {
+          if (!record?.missingPunch) return false;
+        } else if (statusFilter !== "ALL") {
           if (!record || record.status !== statusFilter) return false;
         }
         if (!q) return true;
@@ -309,6 +369,8 @@ export const AttendancePage: React.FC = () => {
     let unpaidLeave = 0;
     let biometric = 0;
     let manual = 0;
+    let missingPunch = 0;
+    let dailyPayable = 0;
     for (const r of dayRecords) {
       if (r.status === "Present") present += 1;
       else if (r.status === "Absent") absent += 1;
@@ -317,6 +379,8 @@ export const AttendancePage: React.FC = () => {
       else if (r.status === "Unpaid Leave") unpaidLeave += 1;
       if (r.source === "Biometric") biometric += 1;
       else if (r.source === "Manual") manual += 1;
+      if (r.missingPunch) missingPunch += 1;
+      dailyPayable += r.dailyWage || 0;
     }
     return {
       present,
@@ -326,6 +390,8 @@ export const AttendancePage: React.FC = () => {
       unpaidLeave,
       biometric,
       manual,
+      missingPunch,
+      dailyPayable,
     };
   }, [dayRecords]);
 
@@ -522,7 +588,7 @@ export const AttendancePage: React.FC = () => {
                 </p>
               </CardContent>
             </Card>
-            <Card className="min-w-0 col-span-2 sm:col-span-1">
+            <Card className="min-w-0">
               <CardContent className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:block sm:p-4 sm:text-center sm:space-y-1.5">
                 <p className="min-w-0 break-words text-xs font-medium leading-snug text-muted-foreground">
                   {t.attendance.summary.manualCount}
@@ -530,6 +596,70 @@ export const AttendancePage: React.FC = () => {
                 <p className="shrink-0 text-lg sm:text-2xl font-bold text-foreground tabular-nums">
                   {summary.manual}
                 </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Shift Wage Total & Missing Punch Alert Bar */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Card className="border-border">
+              <CardContent className="flex items-center justify-between gap-3 p-4">
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {t.attendance.summary.totalDailyPayable} ({formatDateDDMMYYYY(selectedDate)})
+                  </p>
+                  <p className="mt-0.5 text-xl sm:text-2xl font-bold text-[#3478F6] tabular-nums">
+                    {formatCurrencyINR(summary.dailyPayable)}
+                  </p>
+                </div>
+                <Badge variant="outline" className="text-xs">
+                  ₹420 / ₹130 / ₹550
+                </Badge>
+              </CardContent>
+            </Card>
+
+            <Card
+              className={
+                summary.missingPunch > 0
+                  ? "border-amber-500/40 bg-amber-500/5"
+                  : "border-border"
+              }
+            >
+              <CardContent className="flex items-center justify-between gap-3 p-4">
+                <div className="flex items-center gap-2.5">
+                  <AlertTriangle
+                    className={
+                      summary.missingPunch > 0
+                        ? "h-5 w-5 text-amber-500 shrink-0"
+                        : "h-5 w-5 text-muted-foreground shrink-0"
+                    }
+                  />
+                  <div>
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {t.attendance.summary.missingPunchCount}
+                    </p>
+                    <p className="text-xl sm:text-2xl font-bold text-foreground tabular-nums">
+                      {summary.missingPunch}
+                    </p>
+                  </div>
+                </div>
+                {summary.missingPunch > 0 && (
+                  <Button
+                    variant={
+                      statusFilter === "MISSING_PUNCH" ? "default" : "outline"
+                    }
+                    size="sm"
+                    onClick={() =>
+                      setStatusFilter((prev) =>
+                        prev === "MISSING_PUNCH" ? "ALL" : "MISSING_PUNCH"
+                      )
+                    }
+                  >
+                    {statusFilter === "MISSING_PUNCH"
+                      ? t.app.all
+                      : t.dashboard.fixPunch}
+                  </Button>
+                )}
               </CardContent>
             </Card>
           </div>
@@ -588,6 +718,9 @@ export const AttendancePage: React.FC = () => {
                     <option value="Unpaid Leave">
                       {t.attendance.statuses["Unpaid Leave"]}
                     </option>
+                    <option value="MISSING_PUNCH">
+                      {t.attendance.missingOnlyFilter}
+                    </option>
                   </Select>
                 </div>
               </div>
@@ -609,7 +742,7 @@ export const AttendancePage: React.FC = () => {
                         <TableHead>{t.attendance.table.checkIn}</TableHead>
                         <TableHead>{t.attendance.table.checkOut}</TableHead>
                         <TableHead>{t.attendance.table.workingHours}</TableHead>
-                        <TableHead>{t.attendance.table.overtime}</TableHead>
+                        <TableHead>{t.attendance.table.shiftWage}</TableHead>
                         <TableHead>{t.attendance.table.status}</TableHead>
                         <TableHead>{t.attendance.table.source}</TableHead>
                         <TableHead className="text-right">
@@ -626,6 +759,14 @@ export const AttendancePage: React.FC = () => {
                           record={record}
                           hrsLabel={t.app.hrs}
                           lateLabel={t.attendance.table.lateTag}
+                          shiftLabel={
+                            record
+                              ? t.attendance.shifts[
+                                  record.shiftBreakdown || "None"
+                                ]
+                              : "-"
+                          }
+                          adminFixedLabel={t.attendance.table.adminFixedTag}
                           actionLabel={
                             record ? t.app.edit : t.dashboard.markPresentNow
                           }
@@ -645,13 +786,19 @@ export const AttendancePage: React.FC = () => {
                       record={record}
                       hrsLabel={t.app.hrs}
                       lateLabel={t.attendance.table.lateTag}
+                      shiftLabel={
+                        record
+                          ? t.attendance.shifts[record.shiftBreakdown || "None"]
+                          : "-"
+                      }
+                      adminFixedLabel={t.attendance.table.adminFixedTag}
                       actionLabel={
                         record ? t.app.edit : t.dashboard.markPresentNow
                       }
                       checkInLabel={t.attendance.table.checkIn}
                       checkOutLabel={t.attendance.table.checkOut}
                       hoursLabel={t.attendance.table.workingHours}
-                      overtimeLabel={t.attendance.table.overtime}
+                      shiftWageColLabel={t.attendance.table.shiftWage}
                       onMark={openMarkModal}
                     />
                   ))}

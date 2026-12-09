@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Clock } from "lucide-react";
+import { AlertTriangle, Clock, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,7 +21,12 @@ import { useToast } from "@/hooks/useToast";
 import { attendanceService } from "@/services/attendanceService";
 import { settingsService } from "@/services/settingsService";
 import type { AttendanceRecord, Employee } from "@/types";
-import { calculateWorkingHours, getTodayISO } from "@/utils/dateFormatter";
+import {
+  calculateWorkingHours,
+  formatCurrencyINR,
+  getTodayISO,
+} from "@/utils/dateFormatter";
+import { calculateShiftWage } from "@/utils/salaryCalculator";
 
 interface AttendanceFormModalProps {
   open: boolean;
@@ -45,6 +50,7 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
   const { t, translateName } = useLanguage();
   const { showToast } = useToast();
   const settings = settingsService.get();
+  const [adminConfirmed, setAdminConfirmed] = useState(false);
 
   const schema = useMemo(
     () =>
@@ -95,13 +101,14 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    setAdminConfirmed(false);
     if (editingRecord) {
       reset({
         employeeId: editingRecord.employeeId,
         date: editingRecord.date,
         status: editingRecord.status,
-        checkIn: editingRecord.checkIn || "09:00",
-        checkOut: editingRecord.checkOut || "18:00",
+        checkIn: editingRecord.checkIn ?? "",
+        checkOut: editingRecord.checkOut ?? "",
         source: editingRecord.source,
         notes: editingRecord.notes || "",
       });
@@ -149,7 +156,26 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
     );
   }, [showTimes, watchedIn, watchedOut, settings.attendance.standardDailyHours]);
 
+  const previewWage = useMemo(
+    () =>
+      calculateShiftWage(
+        showTimes ? watchedIn : "",
+        showTimes ? watchedOut : "",
+        watchedStatus,
+        settings.salary.shiftWageRules
+      ),
+    [showTimes, watchedIn, watchedOut, watchedStatus, settings.salary.shiftWageRules]
+  );
+
+  const requiresAdminConfirm = Boolean(
+    editingRecord && (editingRecord.source === "Biometric" || editingRecord.missingPunch)
+  );
+
   const onSubmit = (values: FormValues) => {
+    if (requiresAdminConfirm && !adminConfirmed) {
+      showToast(t.attendance.form.adminPermissionRequired, "warning");
+      return;
+    }
     attendanceService.upsertRecord({
       employeeId: values.employeeId,
       date: values.date,
@@ -158,6 +184,7 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
       checkOut: showTimes ? values.checkOut : "",
       source: values.source,
       notes: values.notes,
+      correctedByAdmin: Boolean(editingRecord) || values.source === "Manual",
     });
     showToast(
       editingRecord ? t.attendance.toast.updated : t.attendance.toast.saved,
@@ -242,22 +269,51 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
                   <Input id="att-out" type="time" {...register("checkOut")} />
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-4 text-sm font-medium text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5">
-                  <Clock className="h-4 w-4 text-muted-foreground" />
-                  {t.attendance.table.workingHours}:{" "}
-                  <strong className="text-foreground">
-                    {previewHours.workingHours} {t.app.hrs}
-                  </strong>
-                </span>
-                <span>
-                  {t.attendance.table.overtime}:{" "}
-                  <strong className="text-emerald-600 dark:text-emerald-400">
-                    {previewHours.overtimeHours} {t.app.hrs}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-sm font-medium text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock className="h-4 w-4 text-muted-foreground" />
+                    {t.attendance.table.workingHours}:{" "}
+                    <strong className="text-foreground">
+                      {previewHours.workingHours} {t.app.hrs}
+                    </strong>
+                  </span>
+                  <span>
+                    {t.attendance.table.overtime}:{" "}
+                    <strong className="text-emerald-600 dark:text-emerald-400">
+                      {previewHours.overtimeHours} {t.app.hrs}
+                    </strong>
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground">
+                  {t.attendance.form.shiftWagePreview}:{" "}
+                  <strong className="text-[#3478F6]">
+                    {t.attendance.shifts[previewWage.shiftBreakdown]} •{" "}
+                    {formatCurrencyINR(previewWage.dailyWage)}
                   </strong>
                 </span>
               </div>
+
+              {previewWage.missingPunch && (
+                <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{t.attendance.form.missingPunchWarning}</span>
+                </div>
+              )}
             </div>
+          )}
+
+          {requiresAdminConfirm && (
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/40 p-3 text-sm font-medium text-foreground">
+              <input
+                type="checkbox"
+                checked={adminConfirmed}
+                onChange={(e) => setAdminConfirmed(e.target.checked)}
+                className="h-4 w-4 rounded border-border accent-[#3478F6]"
+              />
+              <ShieldCheck className="h-4 w-4 shrink-0 text-[#3478F6]" />
+              <span>{t.attendance.form.adminPermissionConfirm}</span>
+            </label>
           )}
 
           <div className="space-y-1.5">

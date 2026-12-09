@@ -11,6 +11,7 @@ import {
   getRelativeDateISO,
   getTodayISO,
 } from "@/utils/dateFormatter";
+import { calculateShiftWage } from "@/utils/salaryCalculator";
 
 export function generateAttendanceForDate(
   employees: Employee[],
@@ -49,22 +50,38 @@ export function generateAttendanceForDate(
         notes = "Personal leave";
       } else if (idx === 8 || idx === 28) {
         status = "Half Day";
-        checkIn = "09:05";
+        checkIn = "09:00";
         checkOut = "13:30";
         source = "Biometric";
         notes = "Morning half shift";
+      } else if (idx === 17 || idx === 33) {
+        // Missing evening biometric check-out punch alerts
+        status = "Present";
+        checkIn = "08:52";
+        checkOut = "";
+        source = "Biometric";
+        notes = "Missing biometric check-out punch";
+      } else if (idx === 14 || idx === 38) {
+        // Evening shift only (Shift 2: <= 5:30 PM in & >= 8:30 PM out => ₹130)
+        checkIn = idx === 14 ? "17:25" : "17:30";
+        checkOut = idx === 14 ? "20:45" : "21:00";
+        source = "Biometric";
+        notes = "Evening shift";
+      } else if (idx === 1 || idx % 6 === 0) {
+        // Both shifts completed (Shift 1 + Shift 2 => ₹550)
+        checkIn = idx === 1 ? "09:00" : "08:45";
+        checkOut = "20:35";
+        source = "Biometric";
+        notes = "Day + Evening shift";
+      } else if (idx === 11 || idx === 22) {
+        checkIn = "09:22";
+        checkOut = "18:10";
+        source = "Biometric";
       } else {
-        if (idx % 11 === 0) {
-          checkIn = "09:28";
-          checkOut = "18:10";
-        } else if (idx % 6 === 0) {
-          checkIn = "08:50";
-          checkOut = "20:00";
-        } else {
-          const minOffset = seed % 14;
-          checkIn = `08:${String(46 + minOffset).padStart(2, "0")}`;
-          checkOut = `18:${String(2 + (seed % 15)).padStart(2, "0")}`;
-        }
+        // Day shift only (Shift 1: <= 9:00 AM in & >= 5:30 PM out => ₹420)
+        const minOffset = seed % 14;
+        checkIn = `08:${String(45 + minOffset).padStart(2, "0")}`;
+        checkOut = `17:${String(35 + (seed % 25)).padStart(2, "0")}`;
       }
     } else {
       if (seed % 23 === 0) {
@@ -81,12 +98,18 @@ export function generateAttendanceForDate(
         status = "Half Day";
         checkIn = "09:00";
         checkOut = "13:30";
-      } else if (seed % 9 === 0) {
-        checkIn = "09:25";
-        checkOut = "18:15";
+      } else if (seed % 11 === 0) {
+        // Evening shift only (₹130)
+        checkIn = "17:25";
+        checkOut = "20:45";
       } else if (seed % 5 === 0) {
-        checkIn = "08:52";
-        checkOut = "19:45";
+        // Both shifts (₹550)
+        checkIn = "08:50";
+        checkOut = "20:35";
+      } else {
+        // Morning shift (₹420)
+        checkIn = "08:48";
+        checkOut = "18:05";
       }
     }
 
@@ -97,8 +120,9 @@ export function generateAttendanceForDate(
     );
     const { isLate, lateMinutes } =
       status === "Present" || status === "Half Day"
-        ? checkIsLate(checkIn, "09:15")
+        ? checkIsLate(checkIn, "09:00")
         : { isLate: false, lateMinutes: 0 };
+    const wage = calculateShiftWage(checkIn, checkOut, status);
 
     records.push({
       id: `ATT-${dateISO}-${emp.id}`,
@@ -113,6 +137,8 @@ export function generateAttendanceForDate(
       isLate,
       lateMinutes,
       notes,
+      ...wage,
+      correctedByAdmin: false,
     });
   });
 

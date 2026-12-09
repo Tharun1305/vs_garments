@@ -1,5 +1,12 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { Download, FileBarChart, Printer, Search } from "lucide-react";
+import React, {
+  Suspense,
+  lazy,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { Download, FileBarChart, Pencil, Printer, Search } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { PageHeader } from "@/components/common/PageHeader";
 import {
@@ -24,24 +31,46 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
 import { settingsService } from "@/services/settingsService";
+import type { AttendanceRecord } from "@/types";
 import { cn } from "@/utils/cn";
 import { exportToCSV } from "@/utils/csvExporter";
 import {
+  formatCurrencyINR,
   formatDateDDMMYYYY,
   getMonthOptions,
   getTodayISO,
 } from "@/utils/dateFormatter";
 import { matchesNameSearch } from "@/utils/tamilNames";
 
+const AttendanceFormModal = lazy(() =>
+  import("@/components/forms/AttendanceFormModal").then((m) => ({
+    default: m.AttendanceFormModal,
+  }))
+);
+
 const REPORTS_BATCH_SIZE = 25;
 
 type ReportType =
+  | "dailyWages"
+  | "weeklyWages"
+  | "monthlyWages"
   | "dailyAttendance"
   | "monthlyAttendance"
   | "employeeAttendance"
   | "absentEmployees"
   | "lateArrivals"
   | "overtime";
+
+function getWeekStartISO(endDateISO: string): string {
+  const [y, m, d] = endDateISO.split("-").map(Number);
+  if (!y || !m || !d) return endDateISO;
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() - 6);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
 
 export const ReportsPage: React.FC = () => {
   const { language, t, translateName } = useLanguage();
@@ -51,7 +80,7 @@ export const ReportsPage: React.FC = () => {
   const today = getTodayISO();
   const now = new Date();
 
-  const [reportType, setReportType] = useState<ReportType>("dailyAttendance");
+  const [reportType, setReportType] = useState<ReportType>("dailyWages");
   const [dateFilter, setDateFilter] = useState(today);
   const [monthFilter, setMonthFilter] = useState(now.getMonth() + 1);
   const [yearFilter, setYearFilter] = useState(now.getFullYear());
@@ -59,9 +88,19 @@ export const ReportsPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [visibleLimit, setVisibleLimit] = useState(REPORTS_BATCH_SIZE);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(
+    null
+  );
 
-  const employees = useMemo(() => employeeService.getAll(), []);
-  const allAttendance = useMemo(() => attendanceService.getAll(), []);
+  const employees = useMemo(() => {
+    void refreshTick;
+    return employeeService.getAll();
+  }, [refreshTick]);
+  const allAttendance = useMemo(() => {
+    void refreshTick;
+    return attendanceService.getAll();
+  }, [refreshTick]);
 
   const empMap = useMemo(
     () => new Map(employees.map((e) => [e.id, e])),
@@ -69,6 +108,9 @@ export const ReportsPage: React.FC = () => {
   );
 
   const reportTabs: Array<{ id: ReportType; label: string }> = [
+    { id: "dailyWages", label: t.reports.types.dailyWages },
+    { id: "weeklyWages", label: t.reports.types.weeklyWages },
+    { id: "monthlyWages", label: t.reports.types.monthlyWages },
     { id: "dailyAttendance", label: t.reports.types.dailyAttendance },
     { id: "monthlyAttendance", label: t.reports.types.monthlyAttendance },
     { id: "employeeAttendance", label: t.reports.types.employeeAttendance },
@@ -78,6 +120,10 @@ export const ReportsPage: React.FC = () => {
   ];
 
   const monthPrefix = `${yearFilter}-${String(monthFilter).padStart(2, "0")}`;
+  const weekStartISO = useMemo(
+    () => getWeekStartISO(dateFilter),
+    [dateFilter]
+  );
 
   const attendanceFiltered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -98,7 +144,8 @@ export const ReportsPage: React.FC = () => {
         if (!matched) return false;
       }
 
-      if (reportType === "dailyAttendance") return rec.date === dateFilter;
+      if (reportType === "dailyAttendance" || reportType === "dailyWages")
+        return rec.date === dateFilter;
       if (reportType === "absentEmployees")
         return rec.date === dateFilter && rec.status === "Absent";
       if (reportType === "lateArrivals")
@@ -124,22 +171,57 @@ export const ReportsPage: React.FC = () => {
   ]);
 
   const monthlySummaryRows = useMemo(() => {
-    if (reportType !== "monthlyAttendance") return [];
+    if (
+      reportType !== "monthlyAttendance" &&
+      reportType !== "weeklyWages" &&
+      reportType !== "monthlyWages"
+    ) {
+      return [];
+    }
     const q = deferredSearch.trim().toLowerCase();
     const byEmp = new Map<
       string,
-      { present: number; halfDay: number; absent: number; overtime: number }
+      {
+        present: number;
+        halfDay: number;
+        absent: number;
+        overtime: number;
+        shift1Days: number;
+        shift2Days: number;
+        bothShiftsDays: number;
+        missingPunches: number;
+        totalPayable: number;
+      }
     >();
     for (const r of allAttendance) {
-      if (!r.date.startsWith(monthPrefix)) continue;
+      if (reportType === "weeklyWages") {
+        if (r.date < weekStartISO || r.date > dateFilter) continue;
+      } else {
+        if (!r.date.startsWith(monthPrefix)) continue;
+      }
       let stats = byEmp.get(r.employeeId);
       if (!stats) {
-        stats = { present: 0, halfDay: 0, absent: 0, overtime: 0 };
+        stats = {
+          present: 0,
+          halfDay: 0,
+          absent: 0,
+          overtime: 0,
+          shift1Days: 0,
+          shift2Days: 0,
+          bothShiftsDays: 0,
+          missingPunches: 0,
+          totalPayable: 0,
+        };
         byEmp.set(r.employeeId, stats);
       }
       if (r.status === "Present") stats.present += 1;
       else if (r.status === "Half Day") stats.halfDay += 1;
       else if (r.status === "Absent") stats.absent += 1;
+      if (r.shiftBreakdown === "Shift 1") stats.shift1Days += 1;
+      else if (r.shiftBreakdown === "Shift 2") stats.shift2Days += 1;
+      else if (r.shiftBreakdown === "Both") stats.bothShiftsDays += 1;
+      if (r.missingPunch) stats.missingPunches += 1;
+      stats.totalPayable += r.dailyWage || 0;
       stats.overtime += r.overtimeHours;
     }
 
@@ -157,12 +239,22 @@ export const ReportsPage: React.FC = () => {
           halfDay: 0,
           absent: 0,
           overtime: 0,
+          shift1Days: 0,
+          shift2Days: 0,
+          bothShiftsDays: 0,
+          missingPunches: 0,
+          totalPayable: 0,
         };
         return {
           employee: emp,
           present: stats.present,
           halfDay: stats.halfDay,
           absent: stats.absent,
+          shift1Days: stats.shift1Days,
+          shift2Days: stats.shift2Days,
+          bothShiftsDays: stats.bothShiftsDays,
+          missingPunches: stats.missingPunches,
+          totalPayable: stats.totalPayable,
           overtime: Math.round(stats.overtime * 10) / 10,
         };
       });
@@ -172,6 +264,8 @@ export const ReportsPage: React.FC = () => {
     deferredSearch,
     allAttendance,
     monthPrefix,
+    weekStartISO,
+    dateFilter,
   ]);
 
   useEffect(() => {
@@ -194,20 +288,70 @@ export const ReportsPage: React.FC = () => {
     [attendanceFiltered, visibleLimit]
   );
 
-  const { totalWorkingHours, totalOvertimeHours } = useMemo(() => {
-    let wh = 0;
-    let ot = 0;
-    for (const r of attendanceFiltered) {
-      wh += r.workingHours;
-      ot += r.overtimeHours;
+  const { totalWorkingHours, totalOvertimeHours, totalPayableDaily, missingPunchDailyCount } =
+    useMemo(() => {
+      let wh = 0;
+      let ot = 0;
+      let pay = 0;
+      let miss = 0;
+      for (const r of attendanceFiltered) {
+        wh += r.workingHours;
+        ot += r.overtimeHours;
+        pay += r.dailyWage || 0;
+        if (r.missingPunch) miss += 1;
+      }
+      return {
+        totalWorkingHours: Math.round(wh * 10) / 10,
+        totalOvertimeHours: Math.round(ot * 10) / 10,
+        totalPayableDaily: pay,
+        missingPunchDailyCount: miss,
+      };
+    }, [attendanceFiltered]);
+
+  const summaryPayableAgg = useMemo(() => {
+    let totalPay = 0;
+    let shift1 = 0;
+    let shift2 = 0;
+    let both = 0;
+    for (const row of monthlySummaryRows) {
+      totalPay += row.totalPayable;
+      shift1 += row.shift1Days;
+      shift2 += row.shift2Days;
+      both += row.bothShiftsDays;
     }
-    return {
-      totalWorkingHours: Math.round(wh * 10) / 10,
-      totalOvertimeHours: Math.round(ot * 10) / 10,
-    };
-  }, [attendanceFiltered]);
+    return { totalPay, shift1, shift2, both };
+  }, [monthlySummaryRows]);
 
   const handleExportCSV = () => {
+    if (reportType === "weeklyWages" || reportType === "monthlyWages") {
+      const periodName =
+        reportType === "weeklyWages"
+          ? `weekly-wages-${weekStartISO}-to-${dateFilter}`
+          : `monthly-wages-${monthPrefix}`;
+      exportToCSV(
+        periodName,
+        [
+          t.employees.table.employeeId,
+          t.employees.table.name,
+          t.reports.summary.shift1Count,
+          t.reports.summary.shift2Count,
+          t.reports.summary.bothShiftsCount,
+          t.reports.summary.missingPunches,
+          t.reports.summary.totalSalary,
+        ],
+        monthlySummaryRows.map((row) => [
+          row.employee.id,
+          translateName(row.employee.fullName, row.employee.fullNameTa),
+          row.shift1Days,
+          row.shift2Days,
+          row.bothShiftsDays,
+          row.missingPunches,
+          row.totalPayable,
+        ])
+      );
+      return;
+    }
+
     if (reportType === "monthlyAttendance") {
       exportToCSV(
         `monthly-attendance-${monthPrefix}`,
@@ -240,7 +384,7 @@ export const ReportsPage: React.FC = () => {
         t.attendance.table.checkIn,
         t.attendance.table.checkOut,
         t.attendance.table.workingHours,
-        t.attendance.table.overtime,
+        t.attendance.table.shiftWage,
         t.attendance.table.status,
         t.attendance.table.source,
       ],
@@ -253,7 +397,7 @@ export const ReportsPage: React.FC = () => {
           rec.checkIn,
           rec.checkOut,
           rec.workingHours,
-          rec.overtimeHours,
+          `${t.attendance.shifts[rec.shiftBreakdown || "None"]} (₹${rec.dailyWage || 0})`,
           rec.status,
           rec.source,
         ];
@@ -269,9 +413,19 @@ export const ReportsPage: React.FC = () => {
   ];
 
   const isDateMode =
+    reportType === "dailyWages" ||
+    reportType === "weeklyWages" ||
     reportType === "dailyAttendance" ||
     reportType === "absentEmployees" ||
     reportType === "lateArrivals";
+
+  const isAggregateSummary =
+    reportType === "monthlyAttendance" ||
+    reportType === "weeklyWages" ||
+    reportType === "monthlyWages";
+
+  const isWageAggregate =
+    reportType === "weeklyWages" || reportType === "monthlyWages";
 
   return (
     <div className="space-y-6">
@@ -401,11 +555,60 @@ export const ReportsPage: React.FC = () => {
         </CardContent>
       </Card>
 
-      {reportType === "monthlyAttendance" ? (
+      {isAggregateSummary ? (
         monthlySummaryRows.length === 0 ? (
           <EmptyState icon={FileBarChart} title={t.reports.noRecords} />
         ) : (
-          <>
+          <div className="space-y-4">
+            {isWageAggregate && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                <Card className="min-w-0">
+                  <CardContent className="p-3.5 sm:p-4">
+                    <p className="text-xs text-muted-foreground">
+                      {t.reports.summary.totalSalary}
+                    </p>
+                    <p className="mt-1 text-lg sm:text-2xl font-bold text-[#3478F6] tabular-nums">
+                      {formatCurrencyINR(summaryPayableAgg.totalPay)}
+                    </p>
+                    {reportType === "weeklyWages" && (
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        {formatDateDDMMYYYY(weekStartISO)} – {formatDateDDMMYYYY(dateFilter)}
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+                <Card className="min-w-0">
+                  <CardContent className="p-3.5 sm:p-4">
+                    <p className="text-xs text-muted-foreground">
+                      {t.employees.profile.shift1Days}
+                    </p>
+                    <p className="mt-1 text-lg sm:text-2xl font-bold tabular-nums">
+                      {summaryPayableAgg.shift1}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card className="min-w-0">
+                  <CardContent className="p-3.5 sm:p-4">
+                    <p className="text-xs text-muted-foreground">
+                      {t.employees.profile.shift2Days}
+                    </p>
+                    <p className="mt-1 text-lg sm:text-2xl font-bold tabular-nums">
+                      {summaryPayableAgg.shift2}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card className="min-w-0">
+                  <CardContent className="p-3.5 sm:p-4">
+                    <p className="text-xs text-muted-foreground">
+                      {t.employees.profile.bothShiftsDays}
+                    </p>
+                    <p className="mt-1 text-lg sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {summaryPayableAgg.both}
+                    </p>
+                  </CardContent>
+                </Card>
+              </div>
+            )}
             {isDesktop ? (
               <Card className="overflow-hidden print-card">
                 <Table>
@@ -413,10 +616,24 @@ export const ReportsPage: React.FC = () => {
                     <TableRow>
                       <TableHead>{t.employees.table.employeeId}</TableHead>
                       <TableHead>{t.employees.table.name}</TableHead>
-                      <TableHead>{t.attendance.summary.present}</TableHead>
-                      <TableHead>{t.attendance.summary.halfDay}</TableHead>
-                      <TableHead>{t.attendance.summary.absent}</TableHead>
-                      <TableHead>{t.attendance.table.overtime}</TableHead>
+                      {isWageAggregate ? (
+                        <>
+                          <TableHead>{t.reports.summary.shift1Count}</TableHead>
+                          <TableHead>{t.reports.summary.shift2Count}</TableHead>
+                          <TableHead>{t.reports.summary.bothShiftsCount}</TableHead>
+                          <TableHead>{t.reports.summary.missingPunches}</TableHead>
+                          <TableHead className="text-right">
+                            {t.reports.summary.totalSalary}
+                          </TableHead>
+                        </>
+                      ) : (
+                        <>
+                          <TableHead>{t.attendance.summary.present}</TableHead>
+                          <TableHead>{t.attendance.summary.halfDay}</TableHead>
+                          <TableHead>{t.attendance.summary.absent}</TableHead>
+                          <TableHead>{t.attendance.table.overtime}</TableHead>
+                        </>
+                      )}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -428,23 +645,45 @@ export const ReportsPage: React.FC = () => {
                         <TableCell className="font-semibold">
                           {translateName(row.employee.fullName, row.employee.fullNameTa)}
                         </TableCell>
-                        <TableCell className="font-bold text-emerald-600 dark:text-emerald-400">
-                          {row.present}
-                        </TableCell>
-                        <TableCell>{row.halfDay}</TableCell>
-                        <TableCell className="font-bold text-red-600 dark:text-red-400">
-                          {row.absent}
-                        </TableCell>
-                        <TableCell>
-                          {row.overtime} {t.app.hrs}
-                        </TableCell>
+                        {isWageAggregate ? (
+                          <>
+                            <TableCell>{row.shift1Days}</TableCell>
+                            <TableCell>{row.shift2Days}</TableCell>
+                            <TableCell className="font-semibold text-emerald-600 dark:text-emerald-400">
+                              {row.bothShiftsDays}
+                            </TableCell>
+                            <TableCell>
+                              {row.missingPunches > 0 ? (
+                                <Badge variant="warning">{row.missingPunches}</Badge>
+                              ) : (
+                                "0"
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right font-bold text-[#3478F6] tabular-nums">
+                              {formatCurrencyINR(row.totalPayable)}
+                            </TableCell>
+                          </>
+                        ) : (
+                          <>
+                            <TableCell className="font-bold text-emerald-600 dark:text-emerald-400">
+                              {row.present}
+                            </TableCell>
+                            <TableCell>{row.halfDay}</TableCell>
+                            <TableCell className="font-bold text-red-600 dark:text-red-400">
+                              {row.absent}
+                            </TableCell>
+                            <TableCell>
+                              {row.overtime} {t.app.hrs}
+                            </TableCell>
+                          </>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
               </Card>
             ) : (
-              /* Mobile & Tablet Monthly Summary Cards */
+              /* Mobile & Tablet Summary Cards */
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {visibleMonthlyRows.map((row) => (
                   <Card key={row.employee.id} className="cv-card">
@@ -458,34 +697,65 @@ export const ReportsPage: React.FC = () => {
                             {row.employee.id}
                           </p>
                         </div>
-                        <Badge variant="outline">
-                          {t.attendance.table.overtime}: {row.overtime} {t.app.hrs}
-                        </Badge>
+                        {isWageAggregate ? (
+                          <Badge variant="default" className="text-sm font-bold">
+                            {formatCurrencyINR(row.totalPayable)}
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline">
+                            {t.attendance.table.overtime}: {row.overtime} {t.app.hrs}
+                          </Badge>
+                        )}
                       </div>
-                      <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/40 p-2.5 text-center text-xs">
-                        <div>
-                          <p className="text-muted-foreground">
-                            {t.attendance.summary.present}
-                          </p>
-                          <p className="mt-0.5 text-base font-bold text-emerald-600 dark:text-emerald-400">
-                            {row.present}
-                          </p>
+                      {isWageAggregate ? (
+                        <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/40 p-2.5 text-center text-xs">
+                          <div>
+                            <p className="text-muted-foreground">
+                              {t.reports.summary.shift1Count}
+                            </p>
+                            <p className="mt-0.5 text-base font-bold">{row.shift1Days}</p>
+                          </div>
+                          <div>
+                            <p className="text-muted-foreground">
+                              {t.reports.summary.shift2Count}
+                            </p>
+                            <p className="mt-0.5 text-base font-bold">{row.shift2Days}</p>
+                          </div>
+                          <div>
+                            <p className="text-muted-foreground">
+                              {t.reports.summary.bothShiftsCount}
+                            </p>
+                            <p className="mt-0.5 text-base font-bold text-emerald-600 dark:text-emerald-400">
+                              {row.bothShiftsDays}
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="text-muted-foreground">
-                            {t.attendance.summary.halfDay}
-                          </p>
-                          <p className="mt-0.5 text-base font-bold">{row.halfDay}</p>
+                      ) : (
+                        <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/40 p-2.5 text-center text-xs">
+                          <div>
+                            <p className="text-muted-foreground">
+                              {t.attendance.summary.present}
+                            </p>
+                            <p className="mt-0.5 text-base font-bold text-emerald-600 dark:text-emerald-400">
+                              {row.present}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-muted-foreground">
+                              {t.attendance.summary.halfDay}
+                            </p>
+                            <p className="mt-0.5 text-base font-bold">{row.halfDay}</p>
+                          </div>
+                          <div>
+                            <p className="text-muted-foreground">
+                              {t.attendance.summary.absent}
+                            </p>
+                            <p className="mt-0.5 text-base font-bold text-red-600 dark:text-red-400">
+                              {row.absent}
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="text-muted-foreground">
-                            {t.attendance.summary.absent}
-                          </p>
-                          <p className="mt-0.5 text-base font-bold text-red-600 dark:text-red-400">
-                            {row.absent}
-                          </p>
-                        </div>
-                      </div>
+                      )}
                     </CardContent>
                   </Card>
                 ))}
@@ -521,13 +791,13 @@ export const ReportsPage: React.FC = () => {
                 </div>
               </div>
             )}
-          </>
+          </div>
         )
       ) : attendanceFiltered.length === 0 ? (
         <EmptyState icon={FileBarChart} title={t.reports.noRecords} />
       ) : (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
             <Card className="min-w-0">
               <CardContent className="flex items-center justify-between gap-2 p-3.5 sm:block sm:p-5">
                 <p className="min-w-0 break-words text-xs text-muted-foreground">
@@ -535,6 +805,16 @@ export const ReportsPage: React.FC = () => {
                 </p>
                 <p className="shrink-0 sm:mt-1 text-lg sm:text-2xl font-bold tabular-nums">
                   {attendanceFiltered.length}
+                </p>
+              </CardContent>
+            </Card>
+            <Card className="min-w-0">
+              <CardContent className="flex items-center justify-between gap-2 p-3.5 sm:block sm:p-5">
+                <p className="min-w-0 break-words text-xs text-muted-foreground">
+                  {t.reports.summary.totalSalary}
+                </p>
+                <p className="shrink-0 sm:mt-1 text-lg sm:text-2xl font-bold text-[#3478F6] tabular-nums">
+                  {formatCurrencyINR(totalPayableDaily)}
                 </p>
               </CardContent>
             </Card>
@@ -551,10 +831,20 @@ export const ReportsPage: React.FC = () => {
             <Card className="min-w-0">
               <CardContent className="flex items-center justify-between gap-2 p-3.5 sm:block sm:p-5">
                 <p className="min-w-0 break-words text-xs text-muted-foreground">
-                  {t.reports.summary.totalOvertime}
+                  {missingPunchDailyCount > 0
+                    ? t.reports.summary.missingPunches
+                    : t.reports.summary.totalOvertime}
                 </p>
-                <p className="shrink-0 sm:mt-1 text-lg sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {totalOvertimeHours} {t.app.hrs}
+                <p
+                  className={
+                    missingPunchDailyCount > 0
+                      ? "shrink-0 sm:mt-1 text-lg sm:text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums"
+                      : "shrink-0 sm:mt-1 text-lg sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums"
+                  }
+                >
+                  {missingPunchDailyCount > 0
+                    ? missingPunchDailyCount
+                    : `${totalOvertimeHours} ${t.app.hrs}`}
                 </p>
               </CardContent>
             </Card>
@@ -574,9 +864,11 @@ export const ReportsPage: React.FC = () => {
                       <TableHead>{t.reports.lateMinutesCol}</TableHead>
                     )}
                     <TableHead>{t.attendance.table.workingHours}</TableHead>
-                    <TableHead>{t.attendance.table.overtime}</TableHead>
+                    <TableHead>{t.attendance.table.shiftWage}</TableHead>
                     <TableHead>{t.attendance.table.status}</TableHead>
-                    <TableHead>{t.attendance.table.source}</TableHead>
+                    <TableHead className="text-right no-print">
+                      {t.attendance.table.actions}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -607,14 +899,37 @@ export const ReportsPage: React.FC = () => {
                         <TableCell>
                           {rec.workingHours} {t.app.hrs}
                         </TableCell>
-                        <TableCell>
-                          {rec.overtimeHours} {t.app.hrs}
+                        <TableCell className="whitespace-nowrap">
+                          <Badge
+                            variant={
+                              rec.missingPunch
+                                ? "warning"
+                                : (rec.dailyWage || 0) >= 550
+                                  ? "success"
+                                  : (rec.dailyWage || 0) > 0
+                                    ? "secondary"
+                                    : "outline"
+                            }
+                          >
+                            {t.attendance.shifts[rec.shiftBreakdown || "None"]} •{" "}
+                            {formatCurrencyINR(rec.dailyWage || 0)}
+                          </Badge>
                         </TableCell>
                         <TableCell>
-                          <AttendanceStatusBadge status={rec.status} />
+                          <div className="flex items-center gap-1">
+                            <AttendanceStatusBadge status={rec.status} />
+                            <AttendanceSourceBadge source={rec.source} />
+                          </div>
                         </TableCell>
-                        <TableCell>
-                          <AttendanceSourceBadge source={rec.source} />
+                        <TableCell className="text-right no-print">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setEditingRecord(rec)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            {t.reports.editWageRow}
+                          </Button>
                         </TableCell>
                       </TableRow>
                     );
@@ -665,9 +980,10 @@ export const ReportsPage: React.FC = () => {
                           </strong>
                         </span>
                         <span className="min-w-0 break-words">
-                          {t.attendance.table.overtime}:{" "}
-                          <strong className="text-emerald-600 dark:text-emerald-400">
-                            {rec.overtimeHours} {t.app.hrs}
+                          {t.attendance.table.shiftWage}:{" "}
+                          <strong className="text-[#3478F6]">
+                            {t.attendance.shifts[rec.shiftBreakdown || "None"]} •{" "}
+                            {formatCurrencyINR(rec.dailyWage || 0)}
                           </strong>
                         </span>
                         {reportType === "lateArrivals" && (
@@ -679,6 +995,15 @@ export const ReportsPage: React.FC = () => {
                           </span>
                         )}
                       </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full no-print"
+                        onClick={() => setEditingRecord(rec)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        {t.reports.editWageRow}
+                      </Button>
                     </CardContent>
                   </Card>
                 );
@@ -716,6 +1041,23 @@ export const ReportsPage: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+
+      {editingRecord && (
+        <Suspense fallback={null}>
+          <AttendanceFormModal
+            open={Boolean(editingRecord)}
+            onOpenChange={(open) => {
+              if (!open) setEditingRecord(null);
+            }}
+            employees={employees}
+            editingRecord={editingRecord}
+            onSaved={() => {
+              setEditingRecord(null);
+              setRefreshTick((v) => v + 1);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

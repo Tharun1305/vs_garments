@@ -30,9 +30,10 @@ import {
 import { useLanguage } from "@/hooks/useLanguage";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useToast } from "@/hooks/useToast";
+import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
 import type { Employee } from "@/types";
-import { formatCurrencyINR } from "@/utils/dateFormatter";
+import { formatCurrencyINR, getTodayISO } from "@/utils/dateFormatter";
 import { matchesNameSearch } from "@/utils/tamilNames";
 
 const EmployeeFormModal = lazy(() =>
@@ -46,6 +47,7 @@ const PAGE_SIZE = 15;
 interface EmployeeItemProps {
   emp: Employee;
   displayName: string;
+  earnedWage: number;
   viewLabel: string;
   editLabel: string;
   deleteLabel: string;
@@ -57,6 +59,7 @@ const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
   ({
     emp,
     displayName,
+    earnedWage,
     viewLabel,
     editLabel,
     deleteLabel,
@@ -79,8 +82,8 @@ const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
         </Link>
       </TableCell>
       <TableCell className="whitespace-nowrap">{emp.phone}</TableCell>
-      <TableCell className="font-semibold whitespace-nowrap">
-        {formatCurrencyINR(emp.monthlySalary)}
+      <TableCell className="font-semibold whitespace-nowrap text-[#3478F6]">
+        {formatCurrencyINR(earnedWage)}
       </TableCell>
       <TableCell>
         <EmployeeStatusBadge status={emp.status} />
@@ -123,6 +126,7 @@ const EmployeeMobileCard = React.memo<EmployeeItemProps>(
   ({
     emp,
     displayName,
+    earnedWage,
     viewLabel,
     editLabel,
     deleteLabel,
@@ -150,8 +154,8 @@ const EmployeeMobileCard = React.memo<EmployeeItemProps>(
         </div>
         <div className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
           <span>{emp.phone}</span>
-          <span className="font-semibold text-foreground">
-            {formatCurrencyINR(emp.monthlySalary)}
+          <span className="font-semibold text-[#3478F6]">
+            {formatCurrencyINR(earnedWage)}
           </span>
         </div>
         <div className="flex flex-wrap gap-2 pt-1">
@@ -205,6 +209,17 @@ export const EmployeesPage: React.FC = () => {
   const employees = useMemo(() => {
     void refreshTick;
     return employeeService.getAll();
+  }, [refreshTick]);
+
+  const earnedMonthWages = useMemo(() => {
+    void refreshTick;
+    const monthPrefix = getTodayISO().slice(0, 7);
+    const map = new Map<string, number>();
+    for (const rec of attendanceService.getAll()) {
+      if (!rec.date.startsWith(monthPrefix)) continue;
+      map.set(rec.employeeId, (map.get(rec.employeeId) || 0) + (rec.dailyWage || 0));
+    }
+    return map;
   }, [refreshTick]);
 
   const filteredEmployees = useMemo(() => {
@@ -351,6 +366,7 @@ export const EmployeesPage: React.FC = () => {
                       key={emp.id}
                       emp={emp}
                       displayName={translateName(emp.fullName, emp.fullNameTa)}
+                      earnedWage={earnedMonthWages.get(emp.id) || 0}
                       viewLabel={t.app.view}
                       editLabel={t.app.edit}
                       deleteLabel={t.app.delete}
@@ -369,6 +385,7 @@ export const EmployeesPage: React.FC = () => {
                   key={emp.id}
                   emp={emp}
                   displayName={translateName(emp.fullName, emp.fullNameTa)}
+                  earnedWage={earnedMonthWages.get(emp.id) || 0}
                   viewLabel={t.app.view}
                   editLabel={t.app.edit}
                   deleteLabel={t.app.delete}

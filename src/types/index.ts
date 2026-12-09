@@ -34,6 +34,22 @@ export type AttendanceStatus =
 
 export type AttendanceSource = "Biometric" | "Manual";
 
+export type ShiftBreakdown =
+  | "Shift 1"
+  | "Shift 2"
+  | "Both"
+  | "Missing Punch"
+  | "None";
+
+export interface ShiftWageRules {
+  shift1MaxCheckIn: string; // e.g. "09:00"
+  shift1MinCheckOut: string; // e.g. "17:30"
+  shift1Pay: number; // e.g. 420
+  shift2MaxCheckIn: string; // e.g. "17:30"
+  shift2MinCheckOut: string; // e.g. "20:30"
+  shift2Pay: number; // e.g. 130
+}
+
 export interface AttendanceRecord {
   id: string;
   employeeId: string;
@@ -47,6 +63,14 @@ export interface AttendanceRecord {
   isLate?: boolean;
   lateMinutes?: number;
   notes?: string;
+  shift1Completed?: boolean;
+  shift2Completed?: boolean;
+  shift1Pay?: number;
+  shift2Pay?: number;
+  dailyWage?: number;
+  shiftBreakdown?: ShiftBreakdown;
+  missingPunch?: boolean;
+  correctedByAdmin?: boolean;
 }
 
 export type BiometricDeviceStatus =
@@ -190,6 +214,7 @@ export interface AppSettings {
     defaultBonus: number;
     pfPercent: number;
     esiPercent: number;
+    shiftWageRules: ShiftWageRules;
   };
   app: {
     adminName: string;
