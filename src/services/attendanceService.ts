@@ -98,26 +98,46 @@ export const attendanceService = {
     const employees = employeeService
       .getAll()
       .filter((e) => e.status === "Active");
+    const settings = settingsService.get();
+    const all = this.getAll();
     const existing = new Set(
-      this.getByDate(date).map((record) => record.employeeId)
+      all.filter((record) => record.date === date).map((record) => record.employeeId)
     );
-    let count = 0;
 
+    const { workingHours, overtimeHours } = calculateWorkingHours(
+      "09:00",
+      "18:00",
+      settings.attendance.standardDailyHours
+    );
+    const { isLate, lateMinutes } = checkIsLate(
+      "09:00",
+      settings.attendance.lateCutoffTime
+    );
+
+    const added: AttendanceRecord[] = [];
     for (const emp of employees) {
       if (!existing.has(emp.id)) {
-        this.upsertRecord({
+        added.push({
+          id: `ATT-${date}-${emp.id}`,
           employeeId: emp.id,
           date,
-          status: "Present",
           checkIn: "09:00",
           checkOut: "18:00",
+          workingHours,
+          overtimeHours,
+          status: "Present",
           source: "Manual",
+          isLate,
+          lateMinutes,
           notes: "Bulk marked present",
         });
-        count += 1;
       }
     }
-    return count;
+
+    if (added.length > 0) {
+      storageService.set(STORAGE_KEYS.ATTENDANCE, [...added, ...all]);
+    }
+    return added.length;
   },
 
   getHolidays(): Holiday[] {

@@ -13,10 +13,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
 import { useLanguage } from "@/hooks/useLanguage";
 import { useToast } from "@/hooks/useToast";
-import { biometricService } from "@/services/biometricService";
+import {
+  biometricService,
+  doesIpMatchRouter,
+  resolveConnectionStatus,
+} from "@/services/biometricService";
 import type { BiometricDevice } from "@/types";
 
 interface DeviceFormModalProps {
@@ -32,8 +35,9 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
   device,
   onSaved,
 }) => {
-  const { t } = useLanguage();
+  const { t, formatText } = useLanguage();
   const { showToast } = useToast();
+  const routerIp = biometricService.getRouterIp();
 
   const schema = useMemo(
     () =>
@@ -64,6 +68,7 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
     handleSubmit,
     reset,
     trigger,
+    watch,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -107,12 +112,20 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
     }
   }, [t]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const watchedIp = watch("ipAddress") || "";
+  const liveStatus = resolveConnectionStatus(watchedIp, routerIp);
+  const ipMatches = doesIpMatchRouter(watchedIp, routerIp);
+
   const onSubmit = (values: FormValues) => {
+    const payload = {
+      ...values,
+      status: resolveConnectionStatus(values.ipAddress, routerIp),
+    };
     if (device) {
-      biometricService.updateDevice(device.id, values);
+      biometricService.updateDevice(device.id, payload);
       showToast(t.biometric.toast.updated, "success");
     } else {
-      biometricService.createDevice(values);
+      biometricService.createDevice(payload);
       showToast(t.biometric.toast.added, "success");
     }
     onSaved();
@@ -126,7 +139,9 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
           <DialogTitle>
             {device ? t.biometric.editDevice : t.biometric.addDevice}
           </DialogTitle>
-          <DialogDescription>{t.biometric.form.instruction}</DialogDescription>
+          <DialogDescription>
+            {formatText(t.biometric.form.instruction, { routerIp })}
+          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -200,16 +215,17 @@ export const DeviceFormModal: React.FC<DeviceFormModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="dev-status">{t.biometric.form.status}</Label>
-              <Select id="dev-status" {...register("status")}>
-                <option value="Connected">
-                  {t.biometric.statuses.Connected}
-                </option>
-                <option value="Disconnected">
-                  {t.biometric.statuses.Disconnected}
-                </option>
-                <option value="Error">{t.biometric.statuses.Error}</option>
-              </Select>
+              <Label>{t.biometric.form.status}</Label>
+              <div
+                className={`flex min-h-[40px] items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-sm font-semibold ${
+                  ipMatches
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    : "border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300"
+                }`}
+              >
+                <span>{t.biometric.statuses[liveStatus]}</span>
+                <span className="text-xs opacity-80">{routerIp}</span>
+              </div>
             </div>
           </div>
 

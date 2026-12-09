@@ -4,29 +4,29 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/utils/cn";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-base font-medium transition-all duration-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
+  "inline-flex items-center justify-center gap-2 whitespace-normal text-center leading-snug rounded-lg text-sm font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:text-[#AAAAAA] dark:disabled:text-[#666666] cursor-pointer",
   {
     variants: {
       variant: {
         default:
-          "bg-gradient-to-r from-blue-600 to-indigo-600 dark:from-blue-500 dark:to-violet-600 text-white shadow-md shadow-blue-600/20 dark:shadow-blue-500/25 hover:brightness-110 hover:shadow-lg hover:shadow-blue-600/30",
+          "bg-[#3478F6] text-white hover:bg-[#2563EB]",
         destructive:
-          "bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-md shadow-rose-600/20 hover:brightness-110",
+          "bg-red-600 text-white hover:bg-red-700",
         outline:
-          "glass-button text-foreground hover:border-blue-300/80 dark:hover:border-blue-400/30",
+          "border border-border bg-card text-foreground hover:bg-accent",
         secondary:
-          "bg-secondary/80 backdrop-blur-sm text-secondary-foreground hover:bg-secondary",
-        ghost: "hover:bg-accent/70 hover:text-accent-foreground",
+          "bg-secondary text-secondary-foreground hover:bg-muted",
+        ghost: "hover:bg-accent text-foreground",
         success:
-          "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/20 hover:brightness-110",
+          "bg-emerald-600 text-white hover:bg-emerald-700",
         warning:
-          "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/20 hover:brightness-110",
+          "bg-amber-600 text-white hover:bg-amber-700",
       },
       size: {
-        default: "min-h-[44px] px-5 py-2.5",
-        sm: "min-h-[38px] rounded-lg px-3.5 py-1.5 text-sm",
-        lg: "min-h-[50px] rounded-xl px-6 py-3 text-base font-semibold",
-        icon: "h-11 w-11",
+        default: "min-h-[38px] h-9 sm:h-10 px-4 py-1.5",
+        sm: "min-h-[32px] h-8 rounded-md px-3 py-1 text-xs",
+        lg: "min-h-[42px] h-10 rounded-lg px-4 sm:px-5 py-2 text-sm font-semibold",
+        icon: "h-9 w-9 rounded-lg",
       },
     },
     defaultVariants: {

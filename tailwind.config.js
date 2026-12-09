@@ -5,7 +5,7 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Inter"', '"Noto Sans Tamil"', '"Nirmala UI"', '"Latha"', "system-ui", "sans-serif"],
+        sans: ['"Inter"', '"Noto Sans Tamil"', '"Segoe UI"', '"Nirmala UI"', "system-ui", "sans-serif"],
       },
       borderRadius: {
         lg: "var(--radius)",
@@ -14,6 +14,7 @@ export default {
       },
       colors: {
         background: "hsl(var(--background))",
+        sidebar: "hsl(var(--sidebar))",
         foreground: "hsl(var(--foreground))",
         card: {
           DEFAULT: "hsl(var(--card))",

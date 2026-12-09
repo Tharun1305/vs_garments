@@ -16,13 +16,13 @@ export const AttendanceStatusBadge: React.FC<{ status: AttendanceStatus }> = ({
   const { t } = useLanguage();
   const variantMap: Record<
     AttendanceStatus,
-    "success" | "destructive" | "warning" | "info" | "purple"
+    "success" | "destructive" | "warning" | "info" | "secondary"
   > = {
     Present: "success",
     Absent: "destructive",
     "Half Day": "warning",
     "Paid Leave": "info",
-    "Unpaid Leave": "purple",
+    "Unpaid Leave": "secondary",
   };
 
   return (
@@ -36,16 +36,16 @@ export const AttendanceSourceBadge: React.FC<{ source: AttendanceSource }> = ({
   const { t } = useLanguage();
   if (source === "Biometric") {
     return (
-      <Badge variant="info">
-        <Fingerprint className="h-3.5 w-3.5" />
-        {t.attendance.sources.Biometric}
+      <Badge variant="info" className="whitespace-nowrap">
+        <Fingerprint className="h-3.5 w-3.5 shrink-0" />
+        <span>{t.attendance.sources.Biometric}</span>
       </Badge>
     );
   }
   return (
-    <Badge variant="secondary">
-      <PenSquare className="h-3.5 w-3.5" />
-      {t.attendance.sources.Manual}
+    <Badge variant="secondary" className="whitespace-nowrap">
+      <PenSquare className="h-3.5 w-3.5 shrink-0" />
+      <span>{t.attendance.sources.Manual}</span>
     </Badge>
   );
 };

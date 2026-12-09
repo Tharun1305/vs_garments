@@ -1,13 +1,8 @@
 import React from "react";
 import { cn } from "@/utils/cn";
 
-const AVATAR_COLORS = [
-  "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
-  "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
-  "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-  "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
-  "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
-  "bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300",
+const AVATAR_TONES = [
+  "bg-muted text-foreground border border-border",
 ];
 
 function getInitials(name: string): string {
@@ -28,11 +23,17 @@ export const EmployeeAvatar: React.FC<{
     lg: "h-20 w-20 text-2xl",
   }[size];
 
+  const pxSize = { sm: 36, md: 44, lg: 80 }[size];
+
   if (photo) {
     return (
       <img
         src={photo}
         alt={name}
+        width={pxSize}
+        height={pxSize}
+        loading="lazy"
+        decoding="async"
         className={cn(
           "rounded-full object-cover border border-border shrink-0",
           sizeClass,
@@ -42,10 +43,7 @@ export const EmployeeAvatar: React.FC<{
     );
   }
 
-  const hash = name
-    .split("")
-    .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const colorClass = AVATAR_COLORS[hash % AVATAR_COLORS.length];
+  const colorClass = AVATAR_TONES[0];
 
   return (
     <div

@@ -169,28 +169,28 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t.settings.title} subtitle={t.settings.subtitle} />
+      <PageHeader title={t.settings.title} />
 
       <Tabs defaultValue="company">
-        <TabsList className="w-full justify-start">
-          <TabsTrigger value="company">
-            <Building2 className="h-4 w-4" />
+        <TabsList className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto justify-start">
+          <TabsTrigger value="company" className="px-2.5 text-xs sm:px-4 sm:text-sm">
+            <Building2 className="h-4 w-4 shrink-0" />
             {t.settings.tabs.company}
           </TabsTrigger>
-          <TabsTrigger value="employee">
-            <Users className="h-4 w-4" />
+          <TabsTrigger value="employee" className="px-2.5 text-xs sm:px-4 sm:text-sm">
+            <Users className="h-4 w-4 shrink-0" />
             {t.settings.tabs.employee}
           </TabsTrigger>
-          <TabsTrigger value="working">
-            <Clock className="h-4 w-4" />
+          <TabsTrigger value="working" className="px-2.5 text-xs sm:px-4 sm:text-sm">
+            <Clock className="h-4 w-4 shrink-0" />
             {t.settings.tabs.working}
           </TabsTrigger>
-          <TabsTrigger value="attendance">
-            <ShieldCheck className="h-4 w-4" />
+          <TabsTrigger value="attendance" className="px-2.5 text-xs sm:px-4 sm:text-sm">
+            <ShieldCheck className="h-4 w-4 shrink-0" />
             {t.settings.tabs.attendance}
           </TabsTrigger>
-          <TabsTrigger value="application">
-            <Settings2 className="h-4 w-4" />
+          <TabsTrigger value="application" className="col-span-2 sm:col-span-1 px-2.5 text-xs sm:px-4 sm:text-sm">
+            <Settings2 className="h-4 w-4 shrink-0" />
             {t.settings.tabs.application}
           </TabsTrigger>
         </TabsList>
@@ -207,7 +207,7 @@ export const SettingsPage: React.FC = () => {
                 <div className="space-y-1.5">
                   <Label>{t.settings.company.logo}</Label>
                   <div className="flex flex-wrap gap-2">
-                    <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-xl border bg-background px-4 py-2 text-sm font-semibold hover:bg-accent">
+                    <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3.5 py-1.5 text-sm font-medium hover:bg-accent">
                       <Upload className="h-4 w-4" />
                       {t.settings.company.uploadLogo}
                       <input
@@ -237,30 +237,33 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>{t.settings.company.name}</Label>
-                  <Input
-                    value={settings.company.name}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        company: { ...prev.company, name: e.target.value },
-                      }))
-                    }
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{t.settings.company.nameTa}</Label>
-                  <Input
-                    value={settings.company.nameTa}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        company: { ...prev.company, nameTa: e.target.value },
-                      }))
-                    }
-                  />
-                </div>
+                {language === "ta" ? (
+                  <div className="space-y-1.5">
+                    <Label>{t.settings.company.nameTa}</Label>
+                    <Input
+                      value={settings.company.nameTa}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          company: { ...prev.company, nameTa: e.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <Label>{t.settings.company.name}</Label>
+                    <Input
+                      value={settings.company.name}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          company: { ...prev.company, name: e.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label>{t.settings.company.phone}</Label>
                   <Input
@@ -288,7 +291,7 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
 
-              <Button onClick={() => saveAll(settings)}>
+              <Button onClick={() => saveAll(settings)} className="w-full sm:w-auto">
                 <Save className="h-4 w-4" />
                 {t.settings.saveSection}
               </Button>
@@ -304,13 +307,13 @@ export const SettingsPage: React.FC = () => {
                 <CardTitle>{t.settings.employee.departmentsTitle}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <Input
                     value={newDept}
                     onChange={(e) => setNewDept(e.target.value)}
                     placeholder={t.settings.employee.addDepartmentPlaceholder}
                   />
-                  <Button type="button" onClick={handleAddDepartment}>
+                  <Button type="button" onClick={handleAddDepartment} className="sm:shrink-0">
                     <Plus className="h-4 w-4" />
                     {t.settings.employee.addDepartment}
                   </Button>
@@ -320,9 +323,11 @@ export const SettingsPage: React.FC = () => {
                   {settings.employee.departments.map((dept) => (
                     <div
                       key={dept}
-                      className="flex items-center justify-between rounded-xl border px-3.5 py-2.5"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2.5"
                     >
-                      <span className="font-medium">{translateDept(dept)}</span>
+                      <span className="min-w-0 break-words font-medium">
+                        {translateDept(dept)}
+                      </span>
                       <button
                         type="button"
                         onClick={() => handleRemoveDepartment(dept)}
@@ -342,13 +347,13 @@ export const SettingsPage: React.FC = () => {
                 <CardTitle>{t.settings.employee.designationsTitle}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <Input
                     value={newDesig}
                     onChange={(e) => setNewDesig(e.target.value)}
                     placeholder={t.settings.employee.addDesignationPlaceholder}
                   />
-                  <Button type="button" onClick={handleAddDesignation}>
+                  <Button type="button" onClick={handleAddDesignation} className="sm:shrink-0">
                     <Plus className="h-4 w-4" />
                     {t.settings.employee.addDesignation}
                   </Button>
@@ -358,9 +363,9 @@ export const SettingsPage: React.FC = () => {
                   {settings.employee.designations.map((desig) => (
                     <div
                       key={desig}
-                      className="flex items-center justify-between rounded-xl border px-3.5 py-2.5"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2.5"
                     >
-                      <span className="font-medium">
+                      <span className="min-w-0 break-words font-medium">
                         {translateDesignation(desig)}
                       </span>
                       <button
@@ -444,10 +449,10 @@ export const SettingsPage: React.FC = () => {
                         key={day}
                         type="button"
                         onClick={() => handleToggleWeekday(day)}
-                        className={`rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors ${
+                        className={`rounded-lg border px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors ${
                           active
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "bg-background text-foreground hover:bg-accent"
+                            ? "border-[#3478F6] bg-[#3478F6] text-white"
+                            : "border-border bg-background text-foreground hover:bg-accent"
                         }`}
                       >
                         {translateWeekday(day)}
@@ -463,9 +468,9 @@ export const SettingsPage: React.FC = () => {
                   {settings.working.shifts.map((s) => (
                     <div
                       key={s.id}
-                      className="flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm font-medium"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border px-3.5 py-2.5 text-sm font-medium"
                     >
-                      <span>{s.name}</span>
+                      <span className="min-w-0 break-words">{s.name}</span>
                       {settings.working.shifts.length > 1 && (
                         <button
                           type="button"
@@ -494,28 +499,28 @@ export const SettingsPage: React.FC = () => {
                     value={newShiftName}
                     onChange={(e) => setNewShiftName(e.target.value)}
                     placeholder={t.settings.working.shiftName}
-                    className="max-w-xs"
+                    className="w-full sm:max-w-xs"
                   />
                   <Input
                     type="time"
                     value={newShiftStart}
                     onChange={(e) => setNewShiftStart(e.target.value)}
-                    className="w-36"
+                    className="flex-1 min-w-[120px] sm:w-36 sm:flex-none"
                   />
                   <Input
                     type="time"
                     value={newShiftEnd}
                     onChange={(e) => setNewShiftEnd(e.target.value)}
-                    className="w-36"
+                    className="flex-1 min-w-[120px] sm:w-36 sm:flex-none"
                   />
-                  <Button type="button" variant="outline" onClick={handleAddShift}>
+                  <Button type="button" variant="outline" onClick={handleAddShift} className="w-full sm:w-auto">
                     <Plus className="h-4 w-4" />
                     {t.settings.working.addShift}
                   </Button>
                 </div>
               </div>
 
-              <Button onClick={() => saveAll(settings)}>
+              <Button onClick={() => saveAll(settings)} className="w-full sm:w-auto">
                 <Save className="h-4 w-4" />
                 {t.settings.saveSection}
               </Button>
@@ -619,7 +624,7 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
 
-              <Button onClick={() => saveAll(settings)}>
+              <Button onClick={() => saveAll(settings)} className="w-full sm:w-auto">
                 <Save className="h-4 w-4" />
                 {t.settings.saveSection}
               </Button>
@@ -635,15 +640,15 @@ export const SettingsPage: React.FC = () => {
                 <CardTitle>{t.settings.application.languageTitle}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-5">
-                <div className="flex items-center justify-between rounded-xl border p-4">
-                  <span className="font-semibold">{t.topbar.language}</span>
-                  <div className="inline-flex rounded-xl border bg-muted p-1">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3.5">
+                  <span className="font-medium">{t.topbar.language}</span>
+                  <div className="inline-flex rounded-lg border border-border bg-muted p-0.5">
                     <button
                       type="button"
                       onClick={() => setLanguage("en")}
-                      className={`rounded-lg px-4 py-1.5 text-sm font-semibold ${
+                      className={`rounded-md px-3 py-1 text-xs sm:text-sm font-medium ${
                         language === "en"
-                          ? "bg-primary text-primary-foreground"
+                          ? "bg-[#3478F6] text-white"
                           : "text-muted-foreground"
                       }`}
                     >
@@ -652,19 +657,19 @@ export const SettingsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setLanguage("ta")}
-                      className={`rounded-lg px-4 py-1.5 text-sm font-semibold ${
+                      className={`rounded-md px-3 py-1 text-xs sm:text-sm font-medium ${
                         language === "ta"
-                          ? "bg-primary text-primary-foreground"
+                          ? "bg-[#3478F6] text-white"
                           : "text-muted-foreground"
                       }`}
                     >
-                      தமிழ்
+                      {language === "en" ? "Tamil" : "தமிழ்"}
                     </button>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between rounded-xl border p-4">
-                  <div>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3.5">
+                  <div className="min-w-0">
                     <p className="font-semibold">
                       {t.settings.application.themeTitle}
                     </p>
@@ -760,6 +765,7 @@ export const SettingsPage: React.FC = () => {
               </p>
               <Button
                 variant="destructive"
+                className="w-full sm:w-auto"
                 onClick={() => setResetConfirmOpen(true)}
               >
                 <RotateCcw className="h-4 w-4" />

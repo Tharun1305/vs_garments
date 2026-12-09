@@ -4,34 +4,57 @@ export const STORAGE_KEYS = {
   EMPLOYEES: "vsg_hrms_employees_v1",
   ATTENDANCE: "vsg_hrms_attendance_v1",
   HOLIDAYS: "vsg_hrms_holidays_v1",
-  DEVICES: "vsg_hrms_devices_v1",
-  PUNCH_LOGS: "vsg_hrms_punch_logs_v1",
+  DEVICES: "vsg_hrms_devices_v2",
+  ROUTER_IP: "vsg_hrms_router_ip_v1",
+  PUNCH_LOGS: "vsg_hrms_punch_logs_v2",
   PAYROLL_RUNS: "vsg_hrms_payroll_runs_v1",
   LEAVES: "vsg_hrms_leaves_v1",
   SETTINGS: "vsg_hrms_settings_v1",
 } as const;
 
+const memoryCache = new Map<string, unknown>();
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (ev) => {
+    if (ev.key) {
+      memoryCache.delete(ev.key);
+    } else {
+      memoryCache.clear();
+    }
+  });
+}
+
 export const storageService = {
   get<T>(key: string, fallback: () => T): T {
+    if (memoryCache.has(key)) {
+      return memoryCache.get(key) as T;
+    }
     try {
       const raw = localStorage.getItem(key);
       if (!raw) {
         const initial = fallback();
         localStorage.setItem(key, JSON.stringify(initial));
+        memoryCache.set(key, initial);
         return initial;
       }
-      return JSON.parse(raw) as T;
+      const parsed = JSON.parse(raw) as T;
+      memoryCache.set(key, parsed);
+      return parsed;
     } catch {
       const initial = fallback();
+      memoryCache.set(key, initial);
       return initial;
     }
   },
 
   set<T>(key: string, value: T): void {
+    memoryCache.set(key, value);
     try {
       localStorage.setItem(key, JSON.stringify(value));
       if (typeof window !== "undefined") {
-        window.dispatchEvent(new Event("vsg-storage-updated"));
+        window.dispatchEvent(
+          new CustomEvent("vsg-storage-updated", { detail: { key } })
+        );
       }
     } catch (err) {
       console.error("Failed to save to LocalStorage:", err);
@@ -39,6 +62,7 @@ export const storageService = {
   },
 
   remove(key: string): void {
+    memoryCache.delete(key);
     try {
       localStorage.removeItem(key);
     } catch {

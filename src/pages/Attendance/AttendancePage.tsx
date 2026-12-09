@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
   Calendar as CalendarIcon,
   CheckCheck,
@@ -15,7 +15,6 @@ import {
   AttendanceSourceBadge,
   AttendanceStatusBadge,
 } from "@/components/common/StatusBadge";
-import { AttendanceFormModal } from "@/components/forms/AttendanceFormModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,6 +30,7 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useToast } from "@/hooks/useToast";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
@@ -43,16 +43,200 @@ import {
   getTodayISO,
 } from "@/utils/dateFormatter";
 
+const AttendanceFormModal = lazy(() =>
+  import("@/components/forms/AttendanceFormModal").then((m) => ({
+    default: m.AttendanceFormModal,
+  }))
+);
+
+const ATT_BATCH_SIZE = 20;
+
+interface AttendanceItemProps {
+  employee: Employee;
+  record: AttendanceRecord | null;
+  deptLabel: string;
+  hrsLabel: string;
+  lateLabel: string;
+  actionLabel: string;
+  onMark: (emp: Employee, rec: AttendanceRecord | null) => void;
+}
+
+const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
+  ({ employee, record, deptLabel, hrsLabel, lateLabel, actionLabel, onMark }) => (
+    <TableRow>
+      <TableCell className="font-bold text-primary">{employee.id}</TableCell>
+      <TableCell>
+        <div className="flex items-center gap-2.5">
+          <EmployeeAvatar
+            name={employee.fullName}
+            photo={employee.photo}
+            size="sm"
+          />
+          <div>
+            <p className="font-semibold text-foreground">{employee.fullName}</p>
+            <p className="text-xs text-muted-foreground">{deptLabel}</p>
+          </div>
+        </div>
+      </TableCell>
+      <TableCell className="whitespace-nowrap">
+        <div className="flex items-center gap-1.5">
+          <span>{record?.checkIn || "-"}</span>
+          {record?.isLate && (
+            <Badge variant="warning" className="text-xs px-2 py-0">
+              {lateLabel}
+            </Badge>
+          )}
+        </div>
+      </TableCell>
+      <TableCell>{record?.checkOut || "-"}</TableCell>
+      <TableCell>
+        {record ? `${record.workingHours} ${hrsLabel}` : "-"}
+      </TableCell>
+      <TableCell>
+        {record && record.overtimeHours > 0 ? (
+          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+            +{record.overtimeHours} {hrsLabel}
+          </span>
+        ) : (
+          "-"
+        )}
+      </TableCell>
+      <TableCell>
+        {record ? (
+          <AttendanceStatusBadge status={record.status} />
+        ) : (
+          <Badge variant="outline">--</Badge>
+        )}
+      </TableCell>
+      <TableCell>
+        {record ? <AttendanceSourceBadge source={record.source} /> : "-"}
+      </TableCell>
+      <TableCell className="text-right">
+        <Button
+          size="sm"
+          variant={record ? "secondary" : "default"}
+          className="whitespace-nowrap shrink-0"
+          onClick={() => onMark(employee, record)}
+        >
+          <Pencil className="h-3.5 w-3.5 shrink-0" />
+          {actionLabel}
+        </Button>
+      </TableCell>
+    </TableRow>
+  )
+);
+AttendanceDesktopRow.displayName = "AttendanceDesktopRow";
+
+interface AttendanceMobileProps extends AttendanceItemProps {
+  checkInLabel: string;
+  checkOutLabel: string;
+  hoursLabel: string;
+  overtimeLabel: string;
+}
+
+const AttendanceMobileCard = React.memo<AttendanceMobileProps>(
+  ({
+    employee,
+    record,
+    deptLabel,
+    hrsLabel,
+    lateLabel,
+    actionLabel,
+    checkInLabel,
+    checkOutLabel,
+    hoursLabel,
+    overtimeLabel,
+    onMark,
+  }) => (
+    <Card className="cv-card">
+      <CardContent className="p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2.5">
+          <div className="flex min-w-[165px] flex-1 items-center gap-3">
+            <EmployeeAvatar
+              name={employee.fullName}
+              photo={employee.photo}
+              size="sm"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-sm font-bold leading-snug text-foreground">
+                {employee.fullName}
+              </p>
+              <p className="break-words text-xs text-muted-foreground">
+                {employee.id} • {deptLabel}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {record ? (
+              <>
+                <AttendanceStatusBadge status={record.status} />
+                <AttendanceSourceBadge source={record.source} />
+              </>
+            ) : (
+              <Badge variant="outline">--</Badge>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">
+          <div className="min-w-0 flex flex-wrap items-center gap-1 break-words">
+            <span>{checkInLabel}:</span>
+            <strong className="text-foreground">{record?.checkIn || "-"}</strong>
+            {record?.isLate && (
+              <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
+                {lateLabel}
+              </Badge>
+            )}
+          </div>
+          <div className="min-w-0 break-words">
+            <span>{checkOutLabel}: </span>
+            <strong className="text-foreground">{record?.checkOut || "-"}</strong>
+          </div>
+          <div className="min-w-0 break-words">
+            <span>{hoursLabel}: </span>
+            <strong className="text-foreground">
+              {record ? `${record.workingHours} ${hrsLabel}` : "-"}
+            </strong>
+          </div>
+          <div className="min-w-0 break-words">
+            <span>{overtimeLabel}: </span>
+            <strong className="text-emerald-600 dark:text-emerald-400">
+              {record && record.overtimeHours > 0
+                ? `+${record.overtimeHours} ${hrsLabel}`
+                : "-"}
+            </strong>
+          </div>
+        </div>
+
+        <Button
+          size="default"
+          variant={record ? "secondary" : "default"}
+          className="w-full"
+          onClick={() => onMark(employee, record)}
+        >
+          <Pencil className="h-4 w-4" />
+          {actionLabel}
+        </Button>
+      </CardContent>
+    </Card>
+  )
+);
+AttendanceMobileCard.displayName = "AttendanceMobileCard";
+
 export const AttendancePage: React.FC = () => {
   const { language, t, translateDept, formatText } = useLanguage();
   const { showToast } = useToast();
+  const isDesktop = useMediaQuery("(min-width: 1280px)");
+  const isSmUp = useMediaQuery("(min-width: 640px)");
 
   const today = getTodayISO();
   const [selectedDate, setSelectedDate] = useState(today);
   const [activeTab, setActiveTab] = useState<"daily" | "calendar">("daily");
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [deptFilter, setDeptFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [visibleLimit, setVisibleLimit] = useState(ATT_BATCH_SIZE);
   const [refreshTick, setRefreshTick] = useState(0);
 
   // Calendar month/year state
@@ -69,7 +253,10 @@ export const AttendancePage: React.FC = () => {
   );
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
-  const settings = settingsService.get();
+  const settings = useMemo(() => {
+    void refreshTick;
+    return settingsService.get();
+  }, [refreshTick]);
 
   const { employees, activeEmployees, dayRecords, allAttendance } =
     useMemo(() => {
@@ -77,14 +264,15 @@ export const AttendancePage: React.FC = () => {
       const allEmps = employeeService.getAll();
       const activeEmps = allEmps.filter((e) => e.status === "Active");
       const records = attendanceService.getByDate(selectedDate);
-      const allAtt = attendanceService.getAll();
+      const allAtt =
+        activeTab === "calendar" ? attendanceService.getAll() : [];
       return {
         employees: allEmps,
         activeEmployees: activeEmps,
         dayRecords: records,
         allAttendance: allAtt,
       };
-    }, [refreshTick, selectedDate]);
+    }, [refreshTick, selectedDate, activeTab]);
 
   const recordMap = useMemo(() => {
     const m = new Map<string, AttendanceRecord>();
@@ -94,7 +282,7 @@ export const AttendancePage: React.FC = () => {
 
   // Combined view of active employees for the selected date
   const mergedRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return activeEmployees
       .map((emp) => ({
         employee: emp,
@@ -114,17 +302,42 @@ export const AttendancePage: React.FC = () => {
           employee.biometricId.toLowerCase().includes(q)
         );
       });
-  }, [activeEmployees, recordMap, deptFilter, statusFilter, search]);
+  }, [activeEmployees, recordMap, deptFilter, statusFilter, deferredSearch]);
+
+  useEffect(() => {
+    setVisibleLimit(ATT_BATCH_SIZE);
+  }, [selectedDate, deferredSearch, deptFilter, statusFilter]);
+
+  const visibleRows = useMemo(
+    () => mergedRows.slice(0, visibleLimit),
+    [mergedRows, visibleLimit]
+  );
 
   const summary = useMemo(() => {
+    let present = 0;
+    let absent = 0;
+    let halfDay = 0;
+    let paidLeave = 0;
+    let unpaidLeave = 0;
+    let biometric = 0;
+    let manual = 0;
+    for (const r of dayRecords) {
+      if (r.status === "Present") present += 1;
+      else if (r.status === "Absent") absent += 1;
+      else if (r.status === "Half Day") halfDay += 1;
+      else if (r.status === "Paid Leave") paidLeave += 1;
+      else if (r.status === "Unpaid Leave") unpaidLeave += 1;
+      if (r.source === "Biometric") biometric += 1;
+      else if (r.source === "Manual") manual += 1;
+    }
     return {
-      present: dayRecords.filter((r) => r.status === "Present").length,
-      absent: dayRecords.filter((r) => r.status === "Absent").length,
-      halfDay: dayRecords.filter((r) => r.status === "Half Day").length,
-      paidLeave: dayRecords.filter((r) => r.status === "Paid Leave").length,
-      unpaidLeave: dayRecords.filter((r) => r.status === "Unpaid Leave").length,
-      biometric: dayRecords.filter((r) => r.source === "Biometric").length,
-      manual: dayRecords.filter((r) => r.source === "Manual").length,
+      present,
+      absent,
+      halfDay,
+      paidLeave,
+      unpaidLeave,
+      biometric,
+      manual,
     };
   }, [dayRecords]);
 
@@ -133,10 +346,32 @@ export const AttendancePage: React.FC = () => {
     [activeEmployees, recordMap]
   );
 
-  // Calendar grid generation
+  // Calendar grid generation (single O(N) pass indexing by date)
   const calendarDays = useMemo(() => {
+    if (activeTab !== "calendar") return [];
+    const monthPrefix = `${calYear}-${String(calMonth).padStart(2, "0")}-`;
+    const byDate = new Map<
+      string,
+      { present: number; absent: number; leave: number }
+    >();
+    for (const r of allAttendance) {
+      if (!r.date.startsWith(monthPrefix)) continue;
+      let counts = byDate.get(r.date);
+      if (!counts) {
+        counts = { present: 0, absent: 0, leave: 0 };
+        byDate.set(r.date, counts);
+      }
+      if (r.status === "Present" || r.status === "Half Day") {
+        counts.present += 1;
+      } else if (r.status === "Absent") {
+        counts.absent += 1;
+      } else if (r.status === "Paid Leave" || r.status === "Unpaid Leave") {
+        counts.leave += 1;
+      }
+    }
+
     const firstDay = new Date(calYear, calMonth - 1, 1);
-    const startWeekday = firstDay.getDay(); // 0=Sun
+    const startWeekday = firstDay.getDay();
     const daysInMonth = new Date(calYear, calMonth, 0).getDate();
     const cells: Array<{
       dateISO: string | null;
@@ -157,29 +392,26 @@ export const AttendancePage: React.FC = () => {
     }
 
     for (let d = 1; d <= daysInMonth; d++) {
-      const dateISO = `${calYear}-${String(calMonth).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-      const recs = allAttendance.filter((r) => r.date === dateISO);
+      const dateISO = `${monthPrefix}${String(d).padStart(2, "0")}`;
+      const counts = byDate.get(dateISO) || { present: 0, absent: 0, leave: 0 };
       cells.push({
         dateISO,
         dayNum: d,
-        present: recs.filter(
-          (r) => r.status === "Present" || r.status === "Half Day"
-        ).length,
-        absent: recs.filter((r) => r.status === "Absent").length,
-        leave: recs.filter(
-          (r) => r.status === "Paid Leave" || r.status === "Unpaid Leave"
-        ).length,
+        ...counts,
       });
     }
 
     return cells;
-  }, [calMonth, calYear, allAttendance]);
+  }, [activeTab, calMonth, calYear, allAttendance]);
 
-  const openMarkModal = (emp?: Employee, record?: AttendanceRecord | null) => {
-    setEditingRecord(record || null);
-    setDefaultEmpId(emp?.id);
-    setModalOpen(true);
-  };
+  const openMarkModal = useCallback(
+    (emp?: Employee, record?: AttendanceRecord | null) => {
+      setEditingRecord(record || null);
+      setDefaultEmpId(emp?.id);
+      setModalOpen(true);
+    },
+    []
+  );
 
   const handleBulkMarkPresent = () => {
     const count = attendanceService.markRemainingPresent(selectedDate);
@@ -199,24 +431,28 @@ export const AttendancePage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title={t.attendance.title}
-        subtitle={t.attendance.subtitle}
         actions={
-          <>
+          <div className="flex w-full sm:w-auto flex-col min-[380px]:flex-row flex-wrap gap-2">
             {unmarkedCount > 0 && (
               <Button
                 variant="success"
                 size="lg"
+                className="flex-1 sm:flex-none"
                 onClick={() => setBulkConfirmOpen(true)}
               >
-                <CheckCheck className="h-5 w-5" />
+                <CheckCheck className="h-5 w-5 shrink-0" />
                 {t.attendance.quickMarkAllPresent} ({unmarkedCount})
               </Button>
             )}
-            <Button size="lg" onClick={() => openMarkModal()}>
-              <Plus className="h-5 w-5" />
+            <Button
+              size="lg"
+              className="flex-1 sm:flex-none"
+              onClick={() => openMarkModal()}
+            >
+              <Plus className="h-5 w-5 shrink-0" />
               {t.attendance.markManual}
             </Button>
-          </>
+          </div>
         }
       />
 
@@ -224,86 +460,86 @@ export const AttendancePage: React.FC = () => {
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as "daily" | "calendar")}
       >
-        <TabsList>
+        <TabsList className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto">
           <TabsTrigger value="daily">
-            <Clock className="h-4 w-4" />
+            <Clock className="h-4 w-4 shrink-0" />
             {t.attendance.dailyTab}
           </TabsTrigger>
           <TabsTrigger value="calendar">
-            <CalendarIcon className="h-4 w-4" />
+            <CalendarIcon className="h-4 w-4 shrink-0" />
             {t.attendance.calendarTab}
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="daily" className="space-y-5">
           {/* Date & Status Summary Strip */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-            <Card>
-              <CardContent className="p-3.5 text-center">
-                <p className="text-xs font-medium text-muted-foreground">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-4 xl:grid-cols-7">
+            <Card className="min-w-0">
+              <CardContent className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:block sm:p-4 sm:text-center sm:space-y-1.5">
+                <p className="min-w-0 break-words text-xs font-medium leading-snug text-muted-foreground">
                   {t.attendance.summary.present}
                 </p>
-                <p className="mt-1 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                <p className="shrink-0 text-lg sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                   {summary.present}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="p-3.5 text-center">
-                <p className="text-xs font-medium text-muted-foreground">
+            <Card className="min-w-0">
+              <CardContent className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:block sm:p-4 sm:text-center sm:space-y-1.5">
+                <p className="min-w-0 break-words text-xs font-medium leading-snug text-muted-foreground">
                   {t.attendance.summary.absent}
                 </p>
-                <p className="mt-1 text-2xl font-bold text-red-600 dark:text-red-400">
+                <p className="shrink-0 text-lg sm:text-2xl font-bold text-red-600 dark:text-red-400 tabular-nums">
                   {summary.absent}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="p-3.5 text-center">
-                <p className="text-xs font-medium text-muted-foreground">
+            <Card className="min-w-0">
+              <CardContent className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:block sm:p-4 sm:text-center sm:space-y-1.5">
+                <p className="min-w-0 break-words text-xs font-medium leading-snug text-muted-foreground">
                   {t.attendance.summary.halfDay}
                 </p>
-                <p className="mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400">
+                <p className="shrink-0 text-lg sm:text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                   {summary.halfDay}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="p-3.5 text-center">
-                <p className="text-xs font-medium text-muted-foreground">
+            <Card className="min-w-0">
+              <CardContent className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:block sm:p-4 sm:text-center sm:space-y-1.5">
+                <p className="min-w-0 break-words text-xs font-medium leading-snug text-muted-foreground">
                   {t.attendance.summary.paidLeave}
                 </p>
-                <p className="mt-1 text-2xl font-bold text-blue-600 dark:text-blue-400">
+                <p className="shrink-0 text-lg sm:text-2xl font-bold text-blue-600 dark:text-blue-400 tabular-nums">
                   {summary.paidLeave}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="p-3.5 text-center">
-                <p className="text-xs font-medium text-muted-foreground">
+            <Card className="min-w-0">
+              <CardContent className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:block sm:p-4 sm:text-center sm:space-y-1.5">
+                <p className="min-w-0 break-words text-xs font-medium leading-snug text-muted-foreground">
                   {t.attendance.summary.unpaidLeave}
                 </p>
-                <p className="mt-1 text-2xl font-bold text-purple-600 dark:text-purple-400">
+                <p className="shrink-0 text-lg sm:text-2xl font-bold text-foreground tabular-nums">
                   {summary.unpaidLeave}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="p-3.5 text-center">
-                <p className="text-xs font-medium text-muted-foreground">
+            <Card className="min-w-0">
+              <CardContent className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:block sm:p-4 sm:text-center sm:space-y-1.5">
+                <p className="min-w-0 break-words text-xs font-medium leading-snug text-muted-foreground">
                   {t.attendance.summary.biometricCount}
                 </p>
-                <p className="mt-1 text-2xl font-bold text-primary">
+                <p className="shrink-0 text-lg sm:text-2xl font-bold text-primary tabular-nums">
                   {summary.biometric}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="p-3.5 text-center">
-                <p className="text-xs font-medium text-muted-foreground">
+            <Card className="min-w-0 col-span-2 sm:col-span-1">
+              <CardContent className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:block sm:p-4 sm:text-center sm:space-y-1.5">
+                <p className="min-w-0 break-words text-xs font-medium leading-snug text-muted-foreground">
                   {t.attendance.summary.manualCount}
                 </p>
-                <p className="mt-1 text-2xl font-bold text-foreground">
+                <p className="shrink-0 text-lg sm:text-2xl font-bold text-foreground tabular-nums">
                   {summary.manual}
                 </p>
               </CardContent>
@@ -312,14 +548,15 @@ export const AttendancePage: React.FC = () => {
 
           {/* Filter Bar */}
           <Card>
-            <CardContent className="p-4">
+            <CardContent className="p-4 sm:p-5">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-                <div className="md:col-span-3 flex items-center gap-2">
+                <div className="md:col-span-4 xl:col-span-3 flex flex-wrap items-center gap-2">
                   <Input
                     type="date"
                     value={selectedDate}
                     onChange={(e) => setSelectedDate(e.target.value)}
                     aria-label={t.attendance.selectedDate}
+                    className="flex-1 min-w-[140px]"
                   />
                   {selectedDate !== today && (
                     <Button
@@ -332,7 +569,7 @@ export const AttendancePage: React.FC = () => {
                   )}
                 </div>
 
-                <div className="relative md:col-span-4">
+                <div className="relative md:col-span-4 xl:col-span-4">
                   <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     value={search}
@@ -342,7 +579,7 @@ export const AttendancePage: React.FC = () => {
                   />
                 </div>
 
-                <div className="md:col-span-2">
+                <div className="md:col-span-2 xl:col-span-2">
                   <Select
                     value={deptFilter}
                     onChange={(e) => setDeptFilter(e.target.value)}
@@ -356,7 +593,7 @@ export const AttendancePage: React.FC = () => {
                   </Select>
                 </div>
 
-                <div className="md:col-span-3">
+                <div className="md:col-span-2 xl:col-span-3">
                   <Select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value)}
@@ -383,102 +620,96 @@ export const AttendancePage: React.FC = () => {
             </CardContent>
           </Card>
 
-          {/* Daily Attendance Table */}
+          {/* Daily Attendance Table (Desktop/Tablet) & Cards (Mobile) — only active view mounted */}
           {mergedRows.length === 0 ? (
             <EmptyState title={t.app.noData} />
           ) : (
-            <Card className="overflow-hidden">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t.attendance.table.employeeId}</TableHead>
-                    <TableHead>{t.attendance.table.employeeName}</TableHead>
-                    <TableHead>{t.attendance.table.checkIn}</TableHead>
-                    <TableHead>{t.attendance.table.checkOut}</TableHead>
-                    <TableHead>{t.attendance.table.workingHours}</TableHead>
-                    <TableHead>{t.attendance.table.overtime}</TableHead>
-                    <TableHead>{t.attendance.table.status}</TableHead>
-                    <TableHead>{t.attendance.table.source}</TableHead>
-                    <TableHead className="text-right">
-                      {t.attendance.table.actions}
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {mergedRows.map(({ employee, record }) => (
-                    <TableRow key={employee.id}>
-                      <TableCell className="font-bold text-primary">
-                        {employee.id}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2.5">
-                          <EmployeeAvatar
-                            name={employee.fullName}
-                            photo={employee.photo}
-                            size="sm"
-                          />
-                          <div>
-                            <p className="font-semibold text-foreground">
-                              {employee.fullName}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {translateDept(employee.department)}
-                            </p>
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <span>{record?.checkIn || "-"}</span>
-                          {record?.isLate && (
-                            <Badge variant="warning" className="text-xs px-2 py-0">
-                              {t.attendance.table.lateTag}
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>{record?.checkOut || "-"}</TableCell>
-                      <TableCell>
-                        {record ? `${record.workingHours} ${t.app.hrs}` : "-"}
-                      </TableCell>
-                      <TableCell>
-                        {record && record.overtimeHours > 0 ? (
-                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                            +{record.overtimeHours} {t.app.hrs}
-                          </span>
-                        ) : (
-                          "-"
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {record ? (
-                          <AttendanceStatusBadge status={record.status} />
-                        ) : (
-                          <Badge variant="outline">--</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {record ? (
-                          <AttendanceSourceBadge source={record.source} />
-                        ) : (
-                          "-"
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          size="sm"
-                          variant={record ? "secondary" : "default"}
-                          onClick={() => openMarkModal(employee, record)}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          {record ? t.app.edit : t.dashboard.markPresentNow}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
+            <>
+              {isDesktop ? (
+                <Card className="overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t.attendance.table.employeeId}</TableHead>
+                        <TableHead>{t.attendance.table.employeeName}</TableHead>
+                        <TableHead>{t.attendance.table.checkIn}</TableHead>
+                        <TableHead>{t.attendance.table.checkOut}</TableHead>
+                        <TableHead>{t.attendance.table.workingHours}</TableHead>
+                        <TableHead>{t.attendance.table.overtime}</TableHead>
+                        <TableHead>{t.attendance.table.status}</TableHead>
+                        <TableHead>{t.attendance.table.source}</TableHead>
+                        <TableHead className="text-right">
+                          {t.attendance.table.actions}
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {visibleRows.map(({ employee, record }) => (
+                        <AttendanceDesktopRow
+                          key={employee.id}
+                          employee={employee}
+                          record={record}
+                          deptLabel={translateDept(employee.department)}
+                          hrsLabel={t.app.hrs}
+                          lateLabel={t.attendance.table.lateTag}
+                          actionLabel={
+                            record ? t.app.edit : t.dashboard.markPresentNow
+                          }
+                          onMark={openMarkModal}
+                        />
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Card>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {visibleRows.map(({ employee, record }) => (
+                    <AttendanceMobileCard
+                      key={employee.id}
+                      employee={employee}
+                      record={record}
+                      deptLabel={translateDept(employee.department)}
+                      hrsLabel={t.app.hrs}
+                      lateLabel={t.attendance.table.lateTag}
+                      actionLabel={
+                        record ? t.app.edit : t.dashboard.markPresentNow
+                      }
+                      checkInLabel={t.attendance.table.checkIn}
+                      checkOutLabel={t.attendance.table.checkOut}
+                      hoursLabel={t.attendance.table.workingHours}
+                      overtimeLabel={t.attendance.table.overtime}
+                      onMark={openMarkModal}
+                    />
                   ))}
-                </TableBody>
-              </Table>
-            </Card>
+                </div>
+              )}
+
+              {visibleRows.length < mergedRows.length && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3 text-xs sm:text-sm">
+                  <span className="text-muted-foreground">
+                    {visibleRows.length} / {mergedRows.length}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setVisibleLimit((n) => n + ATT_BATCH_SIZE)
+                      }
+                    >
+                      +{Math.min(ATT_BATCH_SIZE, mergedRows.length - visibleRows.length)}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setVisibleLimit(mergedRows.length)}
+                    >
+                      {t.employees.showAll}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </TabsContent>
 
@@ -491,7 +722,7 @@ export const AttendancePage: React.FC = () => {
                   {t.attendance.calendar.instruction}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
                 <Select
                   value={calMonth}
                   onChange={(e) => setCalMonth(Number(e.target.value))}
@@ -518,67 +749,129 @@ export const AttendancePage: React.FC = () => {
             </CardHeader>
 
             <CardContent>
-              <div className="grid grid-cols-7 gap-2 text-center text-sm font-semibold text-muted-foreground mb-2">
-                {t.attendance.calendar.weekdays.map((day) => (
-                  <div key={day} className="py-1.5">
-                    {day}
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-7 gap-2">
-                {calendarDays.map((cell, index) => {
-                  if (!cell.dateISO) {
-                    return <div key={`empty-${index}`} className="h-24" />;
-                  }
-                  const isSelected = cell.dateISO === selectedDate;
-                  const isToday = cell.dateISO === today;
-                  return (
-                    <button
-                      key={cell.dateISO}
-                      type="button"
-                      onClick={() => {
-                        setSelectedDate(cell.dateISO!);
-                        setActiveTab("daily");
-                      }}
-                      className={cn(
-                        "flex h-24 flex-col justify-between rounded-xl border p-2 text-left transition-all hover:border-primary hover:bg-accent/40",
-                        isSelected && "border-2 border-primary bg-primary/5",
-                        isToday && "ring-2 ring-primary/40"
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "text-sm font-bold",
-                          isToday ? "text-primary" : "text-foreground"
-                        )}
-                      >
-                        {cell.dayNum}
-                      </span>
-
-                      <div className="space-y-1 text-xs font-semibold">
-                        {cell.present > 0 && (
-                          <div className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                            {t.attendance.calendar.presentShort}: {cell.present}
-                          </div>
-                        )}
-                        {cell.absent > 0 && (
-                          <div className="rounded bg-red-100 px-1.5 py-0.5 text-red-800 dark:bg-red-950/60 dark:text-red-300">
-                            {t.attendance.calendar.absentShort}: {cell.absent}
-                          </div>
-                        )}
-                        {cell.leave > 0 && (
-                          <div className="rounded bg-blue-100 px-1.5 py-0.5 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
-                            {t.attendance.calendar.leaveShort}: {cell.leave}
-                          </div>
-                        )}
+              {!isSmUp ? (
+                /* Mobile Compact 7-Column Calendar (zero horizontal scroll) */
+                <div>
+                  <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-muted-foreground mb-1.5">
+                    {t.attendance.calendar.weekdays.map((day) => (
+                      <div key={day} className="truncate py-1">
+                        {day}
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-7 gap-1">
+                    {calendarDays.map((cell, index) => {
+                      if (!cell.dateISO) {
+                        return <div key={`m-empty-${index}`} className="h-12" />;
+                      }
+                      const isSelected = cell.dateISO === selectedDate;
+                      const isToday = cell.dateISO === today;
+                      return (
+                        <button
+                          key={`m-${cell.dateISO}`}
+                          type="button"
+                          onClick={() => {
+                            setSelectedDate(cell.dateISO!);
+                            setActiveTab("daily");
+                          }}
+                          className={cn(
+                            "flex h-12 flex-col items-center justify-between rounded-lg border p-1 transition-colors",
+                            isSelected && "border-2 border-[#3478F6] bg-[#3478F6]/10",
+                            isToday && "ring-2 ring-[#3478F6]/40"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "text-xs font-bold",
+                              isToday ? "text-primary" : "text-foreground"
+                            )}
+                          >
+                            {cell.dayNum}
+                          </span>
+                          <div className="flex items-center gap-0.5">
+                            {cell.present > 0 && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                            )}
+                            {cell.absent > 0 && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                            )}
+                            {cell.leave > 0 && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                /* Tablet/Desktop Rich Calendar Grid */
+                <div className="overflow-x-auto pb-1">
+                  <div className="min-w-[600px]">
+                    <div className="grid grid-cols-7 gap-2 text-center text-sm font-semibold text-muted-foreground mb-2">
+                      {t.attendance.calendar.weekdays.map((day) => (
+                        <div key={day} className="py-1.5">
+                          {day}
+                        </div>
+                      ))}
+                    </div>
 
-              <div className="mt-4 flex items-center justify-between rounded-xl bg-muted/50 px-4 py-3 text-sm">
+                    <div className="grid grid-cols-7 gap-2">
+                      {calendarDays.map((cell, index) => {
+                        if (!cell.dateISO) {
+                          return <div key={`empty-${index}`} className="min-h-[96px]" />;
+                        }
+                        const isSelected = cell.dateISO === selectedDate;
+                        const isToday = cell.dateISO === today;
+                        return (
+                          <button
+                            key={cell.dateISO}
+                            type="button"
+                            onClick={() => {
+                              setSelectedDate(cell.dateISO!);
+                              setActiveTab("daily");
+                            }}
+                            className={cn(
+                              "flex min-h-[92px] h-auto flex-col justify-between gap-1.5 rounded-lg border p-2 text-left transition-colors hover:border-[#3478F6] hover:bg-accent/40",
+                              isSelected && "border-2 border-[#3478F6] bg-[#3478F6]/5",
+                              isToday && "ring-2 ring-[#3478F6]/40"
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "text-sm font-bold",
+                                isToday ? "text-primary" : "text-foreground"
+                              )}
+                            >
+                              {cell.dayNum}
+                            </span>
+
+                            <div className="space-y-1 text-xs font-semibold">
+                              {cell.present > 0 && (
+                                <div className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                  {t.attendance.calendar.presentShort}: {cell.present}
+                                </div>
+                              )}
+                              {cell.absent > 0 && (
+                                <div className="rounded bg-red-100 px-1.5 py-0.5 text-red-800 dark:bg-red-950/60 dark:text-red-300">
+                                  {t.attendance.calendar.absentShort}: {cell.absent}
+                                </div>
+                              )}
+                              {cell.leave > 0 && (
+                                <div className="rounded bg-blue-100 px-1.5 py-0.5 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
+                                  {t.attendance.calendar.leaveShort}: {cell.leave}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
                 <span>
                   {t.attendance.calendar.dayDetails}{" "}
                   <strong>{formatDateDDMMYYYY(selectedDate)}</strong>
@@ -596,16 +889,20 @@ export const AttendancePage: React.FC = () => {
         </TabsContent>
       </Tabs>
 
-      {/* Manual / Edit Attendance Modal */}
-      <AttendanceFormModal
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        employees={employees}
-        initialDate={selectedDate}
-        editingRecord={editingRecord}
-        defaultEmployeeId={defaultEmpId}
-        onSaved={() => setRefreshTick((v) => v + 1)}
-      />
+      {/* Manual / Edit Attendance Modal (lazily loaded on open) */}
+      {modalOpen && (
+        <Suspense fallback={null}>
+          <AttendanceFormModal
+            open={modalOpen}
+            onOpenChange={setModalOpen}
+            employees={employees}
+            initialDate={selectedDate}
+            editingRecord={editingRecord}
+            defaultEmployeeId={defaultEmpId}
+            onSaved={() => setRefreshTick((v) => v + 1)}
+          />
+        </Suspense>
+      )}
 
       {/* Bulk Mark Confirm */}
       <ConfirmDialog

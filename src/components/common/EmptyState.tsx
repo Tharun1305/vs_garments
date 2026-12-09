@@ -18,18 +18,18 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   onAction,
 }) => {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed bg-card/60 px-6 py-12 text-center">
-      <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-        <Icon className="h-7 w-7" />
+    <div className="flex flex-col items-center justify-center rounded-lg border border-border bg-card px-6 py-10 text-center">
+      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
+        <Icon className="h-5 w-5" />
       </div>
-      <h3 className="text-lg font-semibold text-foreground">{title}</h3>
+      <h3 className="text-base font-semibold text-foreground">{title}</h3>
       {description && (
-        <p className="mt-1 max-w-md text-base text-muted-foreground">
+        <p className="mt-1 max-w-md text-sm text-muted-foreground">
           {description}
         </p>
       )}
       {actionLabel && onAction && (
-        <Button onClick={onAction} className="mt-5">
+        <Button onClick={onAction} className="mt-4">
           {actionLabel}
         </Button>
       )}

@@ -231,7 +231,7 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
           </div>
 
           {showTimes && (
-            <div className="rounded-xl border bg-muted/30 p-4 space-y-3">
+            <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-3">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="att-in">{t.attendance.form.checkIn}</Label>
@@ -244,7 +244,7 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
               </div>
               <div className="flex flex-wrap items-center gap-4 text-sm font-medium text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5">
-                  <Clock className="h-4 w-4 text-primary" />
+                  <Clock className="h-4 w-4 text-muted-foreground" />
                   {t.attendance.table.workingHours}:{" "}
                   <strong className="text-foreground">
                     {previewHours.workingHours} {t.app.hrs}

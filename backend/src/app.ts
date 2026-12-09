@@ -7,6 +7,7 @@ import { errorHandler } from "./middleware/errorHandler.js";
 import { requestLogger } from "./middleware/requestLogger.js";
 import { aiRouter } from "./routes/ai.routes.js";
 import { authRouter } from "./routes/auth.routes.js";
+import { biometricRouter } from "./routes/biometric.routes.js";
 
 export function createApp() {
   const app = express();
@@ -51,6 +52,7 @@ export function createApp() {
 
   app.use("/api/auth", authRouter);
   app.use("/api/ai", aiRouter);
+  app.use("/api/biometric", biometricRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: "API route not found" });

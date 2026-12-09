@@ -1,19 +1,108 @@
 import {
+  DEFAULT_ROUTER_IP,
   INITIAL_BIOMETRIC_DEVICES,
   generateInitialPunchLogs,
 } from "@/data/devices";
+import { API_CONFIG } from "@/services/apiClient";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
-import type { BiometricDevice, BiometricPunchLog } from "@/types";
+import type {
+  BiometricDevice,
+  BiometricDeviceStatus,
+  BiometricPunchLog,
+} from "@/types";
 import { getTodayISO } from "@/utils/dateFormatter";
 
+const IPV4_REGEX = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+
+export function isValidIPv4(ip: string): boolean {
+  return IPV4_REGEX.test(ip.trim());
+}
+
+/**
+ * Checks if the ESSL device IP is on the same local router subnet (/24) as the router IP.
+ */
+export function doesIpMatchRouter(deviceIp: string, routerIp: string): boolean {
+  const cleanDevice = deviceIp.trim();
+  const cleanRouter = routerIp.trim();
+  if (!isValidIPv4(cleanDevice) || !isValidIPv4(cleanRouter)) {
+    return false;
+  }
+  const dParts = cleanDevice.split(".");
+  const rParts = cleanRouter.split(".");
+  return (
+    dParts[0] === rParts[0] &&
+    dParts[1] === rParts[1] &&
+    dParts[2] === rParts[2]
+  );
+}
+
+export function resolveConnectionStatus(
+  deviceIp: string,
+  routerIp: string
+): BiometricDeviceStatus {
+  return doesIpMatchRouter(deviceIp, routerIp) ? "Connected" : "Disconnected";
+}
+
 export const biometricService = {
-  getDevices(): BiometricDevice[] {
-    return storageService.get<BiometricDevice[]>(
+  getRouterIp(): string {
+    return storageService.get<string>(
+      STORAGE_KEYS.ROUTER_IP,
+      () => DEFAULT_ROUTER_IP
+    );
+  },
+
+  setRouterIp(routerIp: string): string {
+    const clean = routerIp.trim();
+    if (!isValidIPv4(clean)) {
+      throw new Error("INVALID_ROUTER_IP");
+    }
+    storageService.set(STORAGE_KEYS.ROUTER_IP, clean);
+    const all = storageService.get<BiometricDevice[]>(
       STORAGE_KEYS.DEVICES,
       () => INITIAL_BIOMETRIC_DEVICES
     );
+    const synced = all.map((d) => ({
+      ...d,
+      status: resolveConnectionStatus(d.ipAddress, clean),
+    }));
+    storageService.set(STORAGE_KEYS.DEVICES, synced);
+    return clean;
+  },
+
+  async detectRouterFromBackend(): Promise<{
+    detected: boolean;
+    hostIp: string | null;
+    suggestedRouterIp: string;
+    interfaceName: string | null;
+  }> {
+    const res = await fetch(`${API_CONFIG.esslGatewayUrl}/network-info`);
+    if (!res.ok) {
+      throw new Error("NETWORK_DETECT_FAILED");
+    }
+    return (await res.json()) as {
+      detected: boolean;
+      hostIp: string | null;
+      suggestedRouterIp: string;
+      interfaceName: string | null;
+    };
+  },
+
+  getDevices(): BiometricDevice[] {
+    const routerIp = this.getRouterIp();
+    const devices = storageService.get<BiometricDevice[]>(
+      STORAGE_KEYS.DEVICES,
+      () => INITIAL_BIOMETRIC_DEVICES
+    );
+    const primaryOnly =
+      devices.length > 0
+        ? devices.slice(0, 1)
+        : INITIAL_BIOMETRIC_DEVICES.slice(0, 1);
+    return primaryOnly.map((d) => ({
+      ...d,
+      status: resolveConnectionStatus(d.ipAddress, routerIp),
+    }));
   },
 
   getLogs(deviceId?: string): BiometricPunchLog[] {
@@ -28,14 +117,15 @@ export const biometricService = {
   createDevice(
     payload: Omit<BiometricDevice, "id" | "lastSync" | "totalPunchRecords">
   ): BiometricDevice {
-    const all = this.getDevices();
+    const routerIp = this.getRouterIp();
     const created: BiometricDevice = {
       ...payload,
+      status: resolveConnectionStatus(payload.ipAddress, routerIp),
       id: `DEV-${Date.now()}`,
       lastSync: new Date().toISOString(),
       totalPunchRecords: 0,
     };
-    storageService.set(STORAGE_KEYS.DEVICES, [created, ...all]);
+    storageService.set(STORAGE_KEYS.DEVICES, [created]);
     return created;
   },
 
@@ -43,11 +133,16 @@ export const biometricService = {
     id: string,
     updates: Partial<BiometricDevice>
   ): BiometricDevice {
+    const routerIp = this.getRouterIp();
     const all = this.getDevices();
     let updated: BiometricDevice | null = null;
     const next = all.map((d) => {
       if (d.id === id) {
-        updated = { ...d, ...updates };
+        const merged = { ...d, ...updates };
+        updated = {
+          ...merged,
+          status: resolveConnectionStatus(merged.ipAddress, routerIp),
+        };
         return updated;
       }
       return d;
@@ -66,9 +161,8 @@ export const biometricService = {
   },
 
   /**
-   * Simulates syncing attendance from an ESSL terminal.
-   * Marks any unmarked active employees (or creates simulated punch logs)
-   * with source = "Biometric".
+   * Simulates syncing attendance from the ESSL terminal.
+   * Marks any unmarked active employees with source = "Biometric".
    */
   simulateSync(id: string): {
     device: BiometricDevice;
@@ -148,6 +242,7 @@ export const biometricService = {
   },
 
   reset(): void {
+    storageService.set(STORAGE_KEYS.ROUTER_IP, DEFAULT_ROUTER_IP);
     storageService.set(STORAGE_KEYS.DEVICES, INITIAL_BIOMETRIC_DEVICES);
     storageService.set(
       STORAGE_KEYS.PUNCH_LOGS,

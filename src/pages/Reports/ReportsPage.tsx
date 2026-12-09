@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Download, FileBarChart, Printer, Search } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -20,6 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
 import { settingsService } from "@/services/settingsService";
@@ -31,6 +32,8 @@ import {
   getTodayISO,
 } from "@/utils/dateFormatter";
 
+const REPORTS_BATCH_SIZE = 25;
+
 type ReportType =
   | "dailyAttendance"
   | "monthlyAttendance"
@@ -41,7 +44,8 @@ type ReportType =
 
 export const ReportsPage: React.FC = () => {
   const { language, t, translateDept } = useLanguage();
-  const settings = settingsService.get();
+  const isDesktop = useMediaQuery("(min-width: 1280px)");
+  const settings = useMemo(() => settingsService.get(), []);
 
   const today = getTodayISO();
   const now = new Date();
@@ -53,9 +57,11 @@ export const ReportsPage: React.FC = () => {
   const [deptFilter, setDeptFilter] = useState("ALL");
   const [employeeFilter, setEmployeeFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
+  const [visibleLimit, setVisibleLimit] = useState(REPORTS_BATCH_SIZE);
 
-  const employees = employeeService.getAll();
-  const allAttendance = attendanceService.getAll();
+  const employees = useMemo(() => employeeService.getAll(), []);
+  const allAttendance = useMemo(() => attendanceService.getAll(), []);
 
   const empMap = useMemo(
     () => new Map(employees.map((e) => [e.id, e])),
@@ -74,7 +80,7 @@ export const ReportsPage: React.FC = () => {
   const monthPrefix = `${yearFilter}-${String(monthFilter).padStart(2, "0")}`;
 
   const attendanceFiltered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return allAttendance.filter((rec) => {
       const emp = empMap.get(rec.employeeId);
       if (!emp) return false;
@@ -114,13 +120,31 @@ export const ReportsPage: React.FC = () => {
     deptFilter,
     reportType,
     employeeFilter,
-    search,
+    deferredSearch,
     dateFilter,
     monthPrefix,
   ]);
 
   const monthlySummaryRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    if (reportType !== "monthlyAttendance") return [];
+    const q = deferredSearch.trim().toLowerCase();
+    const byEmp = new Map<
+      string,
+      { present: number; halfDay: number; absent: number; overtime: number }
+    >();
+    for (const r of allAttendance) {
+      if (!r.date.startsWith(monthPrefix)) continue;
+      let stats = byEmp.get(r.employeeId);
+      if (!stats) {
+        stats = { present: 0, halfDay: 0, absent: 0, overtime: 0 };
+        byEmp.set(r.employeeId, stats);
+      }
+      if (r.status === "Present") stats.present += 1;
+      else if (r.status === "Half Day") stats.halfDay += 1;
+      else if (r.status === "Absent") stats.absent += 1;
+      stats.overtime += r.overtimeHours;
+    }
+
     return employees
       .filter((e) => e.status === "Active")
       .filter((e) => deptFilter === "ALL" || e.department === deptFilter)
@@ -131,20 +155,62 @@ export const ReportsPage: React.FC = () => {
           e.id.toLowerCase().includes(q)
       )
       .map((emp) => {
-        const recs = allAttendance.filter(
-          (r) => r.employeeId === emp.id && r.date.startsWith(monthPrefix)
-        );
+        const stats = byEmp.get(emp.id) || {
+          present: 0,
+          halfDay: 0,
+          absent: 0,
+          overtime: 0,
+        };
         return {
           employee: emp,
-          present: recs.filter((r) => r.status === "Present").length,
-          halfDay: recs.filter((r) => r.status === "Half Day").length,
-          absent: recs.filter((r) => r.status === "Absent").length,
-          overtime:
-            Math.round(recs.reduce((s, r) => s + r.overtimeHours, 0) * 10) /
-            10,
+          present: stats.present,
+          halfDay: stats.halfDay,
+          absent: stats.absent,
+          overtime: Math.round(stats.overtime * 10) / 10,
         };
       });
-  }, [employees, deptFilter, search, allAttendance, monthPrefix]);
+  }, [
+    reportType,
+    employees,
+    deptFilter,
+    deferredSearch,
+    allAttendance,
+    monthPrefix,
+  ]);
+
+  useEffect(() => {
+    setVisibleLimit(REPORTS_BATCH_SIZE);
+  }, [
+    reportType,
+    dateFilter,
+    monthPrefix,
+    deptFilter,
+    employeeFilter,
+    deferredSearch,
+  ]);
+
+  const visibleMonthlyRows = useMemo(
+    () => monthlySummaryRows.slice(0, visibleLimit),
+    [monthlySummaryRows, visibleLimit]
+  );
+
+  const visibleAttendanceRows = useMemo(
+    () => attendanceFiltered.slice(0, visibleLimit),
+    [attendanceFiltered, visibleLimit]
+  );
+
+  const { totalWorkingHours, totalOvertimeHours } = useMemo(() => {
+    let wh = 0;
+    let ot = 0;
+    for (const r of attendanceFiltered) {
+      wh += r.workingHours;
+      ot += r.overtimeHours;
+    }
+    return {
+      totalWorkingHours: Math.round(wh * 10) / 10,
+      totalOvertimeHours: Math.round(ot * 10) / 10,
+    };
+  }, [attendanceFiltered]);
 
   const handleExportCSV = () => {
     if (reportType === "monthlyAttendance") {
@@ -220,18 +286,17 @@ export const ReportsPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title={t.reports.title}
-        subtitle={t.reports.subtitle}
         actions={
-          <>
-            <Button variant="outline" size="lg" onClick={handleExportCSV}>
-              <Download className="h-5 w-5" />
+          <div className="flex w-full sm:w-auto flex-wrap gap-2">
+            <Button variant="outline" size="lg" onClick={handleExportCSV} className="flex-1 sm:flex-none px-3 sm:px-6 text-sm sm:text-base">
+              <Download className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
               {t.app.exportCsv}
             </Button>
-            <Button size="lg" onClick={() => window.print()}>
-              <Printer className="h-5 w-5" />
+            <Button size="lg" onClick={() => window.print()} className="flex-1 sm:flex-none px-3 sm:px-6 text-sm sm:text-base">
+              <Printer className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
               {t.app.printReport}
             </Button>
-          </>
+          </div>
         }
       />
 
@@ -246,21 +311,21 @@ export const ReportsPage: React.FC = () => {
       </div>
 
       <Card className="no-print">
-        <CardContent className="p-4 space-y-4">
-          <p className="text-sm font-semibold text-muted-foreground">
+        <CardContent className="p-4 sm:p-5 space-y-4">
+          <p className="text-xs sm:text-sm font-semibold text-muted-foreground">
             {t.reports.selectReport}
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
             {reportTabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setReportType(tab.id)}
                 className={cn(
-                  "min-h-[42px] rounded-xl border px-4 py-2 text-sm font-semibold transition-colors",
+                  "min-h-[38px] min-w-0 break-words rounded-lg border px-2.5 py-1.5 text-xs sm:text-sm sm:px-3.5 font-medium leading-snug text-center transition-colors",
                   reportType === tab.id
-                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                    : "bg-background text-foreground hover:bg-accent"
+                    ? "border-[#3478F6] bg-[#3478F6] text-white"
+                    : "border-border bg-background text-foreground hover:bg-accent"
                 )}
               >
                 {tab.label}
@@ -268,9 +333,9 @@ export const ReportsPage: React.FC = () => {
             ))}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 pt-2 border-t md:grid-cols-12">
+          <div className="grid grid-cols-1 gap-3 pt-2 border-t sm:grid-cols-2 lg:grid-cols-12">
             {isDateMode ? (
-              <div className="md:col-span-3">
+              <div className="lg:col-span-3">
                 <Input
                   type="date"
                   value={dateFilter}
@@ -280,7 +345,7 @@ export const ReportsPage: React.FC = () => {
               </div>
             ) : (
               <>
-                <div className="md:col-span-2">
+                <div className="lg:col-span-2">
                   <Select
                     value={monthFilter}
                     onChange={(e) => setMonthFilter(Number(e.target.value))}
@@ -292,7 +357,7 @@ export const ReportsPage: React.FC = () => {
                     ))}
                   </Select>
                 </div>
-                <div className="md:col-span-2">
+                <div className="lg:col-span-2">
                   <Select
                     value={yearFilter}
                     onChange={(e) => setYearFilter(Number(e.target.value))}
@@ -307,7 +372,7 @@ export const ReportsPage: React.FC = () => {
               </>
             )}
 
-            <div className="md:col-span-3">
+            <div className="lg:col-span-3">
               <Select
                 value={deptFilter}
                 onChange={(e) => setDeptFilter(e.target.value)}
@@ -322,7 +387,7 @@ export const ReportsPage: React.FC = () => {
             </div>
 
             {reportType === "employeeAttendance" && (
-              <div className="md:col-span-3">
+              <div className="lg:col-span-3">
                 <Select
                   value={employeeFilter}
                   onChange={(e) => setEmployeeFilter(e.target.value)}
@@ -337,7 +402,16 @@ export const ReportsPage: React.FC = () => {
               </div>
             )}
 
-            <div className="relative md:col-span-3">
+            <div
+              className={cn(
+                "relative",
+                reportType === "employeeAttendance"
+                  ? "sm:col-span-2 lg:col-span-2"
+                  : isDateMode
+                    ? "lg:col-span-6"
+                    : "lg:col-span-5"
+              )}
+            >
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
@@ -354,156 +428,322 @@ export const ReportsPage: React.FC = () => {
         monthlySummaryRows.length === 0 ? (
           <EmptyState icon={FileBarChart} title={t.reports.noRecords} />
         ) : (
-          <Card className="overflow-hidden print-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t.employees.table.employeeId}</TableHead>
-                  <TableHead>{t.employees.table.name}</TableHead>
-                  <TableHead>{t.employees.table.department}</TableHead>
-                  <TableHead>{t.attendance.summary.present}</TableHead>
-                  <TableHead>{t.attendance.summary.halfDay}</TableHead>
-                  <TableHead>{t.attendance.summary.absent}</TableHead>
-                  <TableHead>{t.attendance.table.overtime}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {monthlySummaryRows.map((row) => (
-                  <TableRow key={row.employee.id}>
-                    <TableCell className="font-bold text-primary">
-                      {row.employee.id}
-                    </TableCell>
-                    <TableCell className="font-semibold">
-                      {row.employee.fullName}
-                    </TableCell>
-                    <TableCell>
-                      {translateDept(row.employee.department)}
-                    </TableCell>
-                    <TableCell className="font-bold text-emerald-600 dark:text-emerald-400">
-                      {row.present}
-                    </TableCell>
-                    <TableCell>{row.halfDay}</TableCell>
-                    <TableCell className="font-bold text-red-600 dark:text-red-400">
-                      {row.absent}
-                    </TableCell>
-                    <TableCell>
-                      {row.overtime} {t.app.hrs}
-                    </TableCell>
-                  </TableRow>
+          <>
+            {isDesktop ? (
+              <Card className="overflow-hidden print-card">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{t.employees.table.employeeId}</TableHead>
+                      <TableHead>{t.employees.table.name}</TableHead>
+                      <TableHead>{t.employees.table.department}</TableHead>
+                      <TableHead>{t.attendance.summary.present}</TableHead>
+                      <TableHead>{t.attendance.summary.halfDay}</TableHead>
+                      <TableHead>{t.attendance.summary.absent}</TableHead>
+                      <TableHead>{t.attendance.table.overtime}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visibleMonthlyRows.map((row) => (
+                      <TableRow key={row.employee.id}>
+                        <TableCell className="font-bold text-primary">
+                          {row.employee.id}
+                        </TableCell>
+                        <TableCell className="font-semibold">
+                          {row.employee.fullName}
+                        </TableCell>
+                        <TableCell>
+                          {translateDept(row.employee.department)}
+                        </TableCell>
+                        <TableCell className="font-bold text-emerald-600 dark:text-emerald-400">
+                          {row.present}
+                        </TableCell>
+                        <TableCell>{row.halfDay}</TableCell>
+                        <TableCell className="font-bold text-red-600 dark:text-red-400">
+                          {row.absent}
+                        </TableCell>
+                        <TableCell>
+                          {row.overtime} {t.app.hrs}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+            ) : (
+              /* Mobile & Tablet Monthly Summary Cards */
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {visibleMonthlyRows.map((row) => (
+                  <Card key={row.employee.id} className="cv-card">
+                    <CardContent className="p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-[160px] flex-1">
+                          <p className="break-words text-sm font-bold text-foreground">
+                            {row.employee.fullName}
+                          </p>
+                          <p className="break-words text-xs text-muted-foreground">
+                            {row.employee.id} • {translateDept(row.employee.department)}
+                          </p>
+                        </div>
+                        <Badge variant="outline">
+                          {t.attendance.table.overtime}: {row.overtime} {t.app.hrs}
+                        </Badge>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/40 p-2.5 text-center text-xs">
+                        <div>
+                          <p className="text-muted-foreground">
+                            {t.attendance.summary.present}
+                          </p>
+                          <p className="mt-0.5 text-base font-bold text-emerald-600 dark:text-emerald-400">
+                            {row.present}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-muted-foreground">
+                            {t.attendance.summary.halfDay}
+                          </p>
+                          <p className="mt-0.5 text-base font-bold">{row.halfDay}</p>
+                        </div>
+                        <div>
+                          <p className="text-muted-foreground">
+                            {t.attendance.summary.absent}
+                          </p>
+                          <p className="mt-0.5 text-base font-bold text-red-600 dark:text-red-400">
+                            {row.absent}
+                          </p>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
                 ))}
-              </TableBody>
-            </Table>
-          </Card>
+              </div>
+            )}
+
+            {visibleMonthlyRows.length < monthlySummaryRows.length && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3 text-xs sm:text-sm no-print">
+                <span className="text-muted-foreground">
+                  {visibleMonthlyRows.length} / {monthlySummaryRows.length}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setVisibleLimit((n) => n + REPORTS_BATCH_SIZE)
+                    }
+                  >
+                    +
+                    {Math.min(
+                      REPORTS_BATCH_SIZE,
+                      monthlySummaryRows.length - visibleMonthlyRows.length
+                    )}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setVisibleLimit(monthlySummaryRows.length)}
+                  >
+                    {t.employees.showAll}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </>
         )
       ) : attendanceFiltered.length === 0 ? (
         <EmptyState icon={FileBarChart} title={t.reports.noRecords} />
       ) : (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Card>
-              <CardContent className="p-4">
-                <p className="text-xs text-muted-foreground">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+            <Card className="min-w-0">
+              <CardContent className="flex items-center justify-between gap-2 p-3.5 sm:block sm:p-5">
+                <p className="min-w-0 break-words text-xs text-muted-foreground">
                   {t.reports.summary.totalRecords}
                 </p>
-                <p className="text-2xl font-bold">
+                <p className="shrink-0 sm:mt-1 text-lg sm:text-2xl font-bold tabular-nums">
                   {attendanceFiltered.length}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="p-4">
-                <p className="text-xs text-muted-foreground">
+            <Card className="min-w-0">
+              <CardContent className="flex items-center justify-between gap-2 p-3.5 sm:block sm:p-5">
+                <p className="min-w-0 break-words text-xs text-muted-foreground">
                   {t.reports.summary.totalHours}
                 </p>
-                <p className="text-2xl font-bold">
-                  {Math.round(
-                    attendanceFiltered.reduce((s, r) => s + r.workingHours, 0) *
-                      10
-                  ) / 10}{" "}
-                  {t.app.hrs}
+                <p className="shrink-0 sm:mt-1 text-lg sm:text-2xl font-bold tabular-nums">
+                  {totalWorkingHours} {t.app.hrs}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardContent className="p-4">
-                <p className="text-xs text-muted-foreground">
+            <Card className="min-w-0">
+              <CardContent className="flex items-center justify-between gap-2 p-3.5 sm:block sm:p-5">
+                <p className="min-w-0 break-words text-xs text-muted-foreground">
                   {t.reports.summary.totalOvertime}
                 </p>
-                <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                  {Math.round(
-                    attendanceFiltered.reduce(
-                      (s, r) => s + r.overtimeHours,
-                      0
-                    ) * 10
-                  ) / 10}{" "}
-                  {t.app.hrs}
+                <p className="shrink-0 sm:mt-1 text-lg sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  {totalOvertimeHours} {t.app.hrs}
                 </p>
               </CardContent>
             </Card>
           </div>
 
-          <Card className="overflow-hidden print-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t.attendance.form.date}</TableHead>
-                  <TableHead>{t.attendance.table.employeeId}</TableHead>
-                  <TableHead>{t.attendance.table.employeeName}</TableHead>
-                  <TableHead>{t.attendance.table.checkIn}</TableHead>
-                  <TableHead>{t.attendance.table.checkOut}</TableHead>
-                  {reportType === "lateArrivals" && (
-                    <TableHead>{t.reports.lateMinutesCol}</TableHead>
-                  )}
-                  <TableHead>{t.attendance.table.workingHours}</TableHead>
-                  <TableHead>{t.attendance.table.overtime}</TableHead>
-                  <TableHead>{t.attendance.table.status}</TableHead>
-                  <TableHead>{t.attendance.table.source}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {attendanceFiltered.map((rec) => {
-                  const emp = empMap.get(rec.employeeId);
-                  return (
-                    <TableRow key={rec.id}>
-                      <TableCell className="whitespace-nowrap">
-                        {formatDateDDMMYYYY(rec.date)}
-                      </TableCell>
-                      <TableCell className="font-bold text-primary">
-                        {rec.employeeId}
-                      </TableCell>
-                      <TableCell>
-                        <p className="font-semibold">{emp?.fullName}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {emp ? translateDept(emp.department) : ""}
-                        </p>
-                      </TableCell>
-                      <TableCell>{rec.checkIn || "-"}</TableCell>
-                      <TableCell>{rec.checkOut || "-"}</TableCell>
-                      {reportType === "lateArrivals" && (
-                        <TableCell>
-                          <Badge variant="warning">
-                            {rec.lateMinutes || 0} {t.app.mins}
-                          </Badge>
+          {isDesktop ? (
+            <Card className="overflow-hidden print-card">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t.attendance.form.date}</TableHead>
+                    <TableHead>{t.attendance.table.employeeId}</TableHead>
+                    <TableHead>{t.attendance.table.employeeName}</TableHead>
+                    <TableHead>{t.attendance.table.checkIn}</TableHead>
+                    <TableHead>{t.attendance.table.checkOut}</TableHead>
+                    {reportType === "lateArrivals" && (
+                      <TableHead>{t.reports.lateMinutesCol}</TableHead>
+                    )}
+                    <TableHead>{t.attendance.table.workingHours}</TableHead>
+                    <TableHead>{t.attendance.table.overtime}</TableHead>
+                    <TableHead>{t.attendance.table.status}</TableHead>
+                    <TableHead>{t.attendance.table.source}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {visibleAttendanceRows.map((rec) => {
+                    const emp = empMap.get(rec.employeeId);
+                    return (
+                      <TableRow key={rec.id}>
+                        <TableCell className="whitespace-nowrap">
+                          {formatDateDDMMYYYY(rec.date)}
                         </TableCell>
-                      )}
-                      <TableCell>
-                        {rec.workingHours} {t.app.hrs}
-                      </TableCell>
-                      <TableCell>
-                        {rec.overtimeHours} {t.app.hrs}
-                      </TableCell>
-                      <TableCell>
-                        <AttendanceStatusBadge status={rec.status} />
-                      </TableCell>
-                      <TableCell>
-                        <AttendanceSourceBadge source={rec.source} />
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </Card>
+                        <TableCell className="font-bold text-primary">
+                          {rec.employeeId}
+                        </TableCell>
+                        <TableCell>
+                          <p className="font-semibold">{emp?.fullName}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {emp ? translateDept(emp.department) : ""}
+                          </p>
+                        </TableCell>
+                        <TableCell>{rec.checkIn || "-"}</TableCell>
+                        <TableCell>{rec.checkOut || "-"}</TableCell>
+                        {reportType === "lateArrivals" && (
+                          <TableCell>
+                            <Badge variant="warning">
+                              {rec.lateMinutes || 0} {t.app.mins}
+                            </Badge>
+                          </TableCell>
+                        )}
+                        <TableCell>
+                          {rec.workingHours} {t.app.hrs}
+                        </TableCell>
+                        <TableCell>
+                          {rec.overtimeHours} {t.app.hrs}
+                        </TableCell>
+                        <TableCell>
+                          <AttendanceStatusBadge status={rec.status} />
+                        </TableCell>
+                        <TableCell>
+                          <AttendanceSourceBadge source={rec.source} />
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </Card>
+          ) : (
+            /* Mobile & Tablet Detailed Report Cards */
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {visibleAttendanceRows.map((rec) => {
+                const emp = empMap.get(rec.employeeId);
+                return (
+                  <Card key={rec.id} className="cv-card">
+                    <CardContent className="p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-[165px] flex-1">
+                          <p className="break-words text-sm font-bold text-foreground">
+                            {emp?.fullName || rec.employeeId}
+                          </p>
+                          <p className="break-words text-xs text-muted-foreground">
+                            {rec.employeeId} • {emp ? translateDept(emp.department) : ""} •{" "}
+                            {formatDateDDMMYYYY(rec.date)}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <AttendanceStatusBadge status={rec.status} />
+                          <AttendanceSourceBadge source={rec.source} />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">
+                        <span className="min-w-0 break-words">
+                          {t.attendance.table.checkIn}:{" "}
+                          <strong className="text-foreground">
+                            {rec.checkIn || "-"}
+                          </strong>
+                        </span>
+                        <span className="min-w-0 break-words">
+                          {t.attendance.table.checkOut}:{" "}
+                          <strong className="text-foreground">
+                            {rec.checkOut || "-"}
+                          </strong>
+                        </span>
+                        <span className="min-w-0 break-words">
+                          {t.attendance.table.workingHours}:{" "}
+                          <strong className="text-foreground">
+                            {rec.workingHours} {t.app.hrs}
+                          </strong>
+                        </span>
+                        <span className="min-w-0 break-words">
+                          {t.attendance.table.overtime}:{" "}
+                          <strong className="text-emerald-600 dark:text-emerald-400">
+                            {rec.overtimeHours} {t.app.hrs}
+                          </strong>
+                        </span>
+                        {reportType === "lateArrivals" && (
+                          <span className="col-span-2">
+                            {t.reports.lateMinutesCol}:{" "}
+                            <Badge variant="warning" className="ml-1 px-2 py-0 text-[11px]">
+                              {rec.lateMinutes || 0} {t.app.mins}
+                            </Badge>
+                          </span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+
+          {visibleAttendanceRows.length < attendanceFiltered.length && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3 text-xs sm:text-sm no-print">
+              <span className="text-muted-foreground">
+                {visibleAttendanceRows.length} / {attendanceFiltered.length}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setVisibleLimit((n) => n + REPORTS_BATCH_SIZE)
+                  }
+                >
+                  +
+                  {Math.min(
+                    REPORTS_BATCH_SIZE,
+                    attendanceFiltered.length - visibleAttendanceRows.length
+                  )}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setVisibleLimit(attendanceFiltered.length)}
+                >
+                  {t.employees.showAll}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

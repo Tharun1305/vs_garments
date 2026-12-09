@@ -22,13 +22,18 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     lg: "h-14 w-14",
   }[size];
 
+  const pxDim = { sm: 36, md: 44, lg: 56 }[size];
+
   if (customLogoUrl) {
     return (
       <img
         src={customLogoUrl}
         alt="VS Garments Logo"
+        width={pxDim}
+        height={pxDim}
+        decoding="async"
         className={cn(
-          "shrink-0 rounded-xl border border-border object-cover shadow-xs",
+          "shrink-0 rounded-lg border border-border object-cover",
           dimClass,
           className
         )}
@@ -39,7 +44,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   return (
     <div
       className={cn(
-        "relative flex shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs ring-1 ring-blue-700/20 dark:bg-blue-500 dark:ring-blue-400/30",
+        "relative flex shrink-0 items-center justify-center rounded-lg bg-[#3478F6] text-white",
         dimClass,
         className
       )}

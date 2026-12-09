@@ -46,7 +46,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({
       {children}
       <div
         aria-live="polite"
-        className="fixed bottom-4 right-4 z-[100] flex max-w-md flex-col gap-2.5 px-4 sm:px-0 no-print"
+        className="fixed bottom-24 left-3 right-3 z-[100] flex max-w-md flex-col gap-2.5 sm:left-auto sm:right-4 md:bottom-4 no-print"
       >
         {toasts.map((toast) => {
           const styles = {
@@ -70,16 +70,16 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({
             <div
               key={toast.id}
               className={cn(
-                "flex items-start gap-3 rounded-xl border p-4 shadow-lg transition-all",
+                "flex items-start gap-3 rounded-lg border p-3.5 shadow-sm transition-all",
                 styles
               )}
               role="status"
             >
-              <Icon className="mt-0.5 h-5 w-5 shrink-0" />
-              <div className="flex-1 text-base">
+              <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="flex-1 text-sm">
                 <p className="font-semibold leading-snug">{toast.title}</p>
                 {toast.description && (
-                  <p className="mt-0.5 text-sm opacity-90">{toast.description}</p>
+                  <p className="mt-0.5 text-xs opacity-90">{toast.description}</p>
                 )}
               </div>
               <button

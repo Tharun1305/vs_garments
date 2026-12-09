@@ -1,21 +1,19 @@
-import React, { useMemo, useState } from "react";
+import React, { Suspense, lazy, useMemo, useState } from "react";
 import {
   FileText,
   Fingerprint,
-  Info,
   Pencil,
-  Plus,
   RefreshCw,
-  Trash2,
+  Router,
 } from "lucide-react";
-import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { EmptyState } from "@/components/common/EmptyState";
 import { PageHeader } from "@/components/common/PageHeader";
 import { DeviceStatusBadge } from "@/components/common/StatusBadge";
-import { DeviceFormModal } from "@/components/forms/DeviceFormModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -32,14 +30,22 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useToast } from "@/hooks/useToast";
 import { biometricService } from "@/services/biometricService";
 import type { BiometricDevice } from "@/types";
 import { formatDateTimeDDMMYYYY } from "@/utils/dateFormatter";
 
+const DeviceFormModal = lazy(() =>
+  import("@/components/forms/DeviceFormModal").then((m) => ({
+    default: m.DeviceFormModal,
+  }))
+);
+
 export const BiometricPage: React.FC = () => {
   const { t, formatText } = useLanguage();
   const { showToast } = useToast();
+  const isSmUp = useMediaQuery("(min-width: 640px)");
 
   const [refreshTick, setRefreshTick] = useState(0);
   const [syncingIds, setSyncingIds] = useState<string[]>([]);
@@ -47,15 +53,51 @@ export const BiometricPage: React.FC = () => {
   const [editingDevice, setEditingDevice] = useState<BiometricDevice | null>(
     null
   );
-  const [deleteTarget, setDeleteTarget] = useState<BiometricDevice | null>(
-    null
-  );
   const [logsDevice, setLogsDevice] = useState<BiometricDevice | null>(null);
+  const [routerIpInput, setRouterIpInput] = useState(() =>
+    biometricService.getRouterIp()
+  );
+  const [detectingRouter, setDetectingRouter] = useState(false);
 
   const devices = useMemo(() => {
     void refreshTick;
     return biometricService.getDevices();
   }, [refreshTick]);
+
+  const savedRouterIp = useMemo(() => {
+    void refreshTick;
+    return biometricService.getRouterIp();
+  }, [refreshTick]);
+
+  const handleSaveRouterIp = (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const updatedIp = biometricService.setRouterIp(routerIpInput);
+      setRouterIpInput(updatedIp);
+      setRefreshTick((v) => v + 1);
+      showToast(t.biometric.routerUpdated, "success");
+    } catch {
+      showToast(t.biometric.invalidRouterIp, "error");
+    }
+  };
+
+  const handleDetectRouter = async () => {
+    setDetectingRouter(true);
+    try {
+      const info = await biometricService.detectRouterFromBackend();
+      const updatedIp = biometricService.setRouterIp(info.suggestedRouterIp);
+      setRouterIpInput(updatedIp);
+      setRefreshTick((v) => v + 1);
+      showToast(
+        formatText(t.biometric.routerDetected, { ip: updatedIp }),
+        "success"
+      );
+    } catch {
+      showToast(t.biometric.routerDetectFailed, "warning");
+    } finally {
+      setDetectingRouter(false);
+    }
+  };
 
   const deviceLogs = useMemo(() => {
     void refreshTick;
@@ -102,82 +144,95 @@ export const BiometricPage: React.FC = () => {
     connected.forEach((d) => handleSyncDevice(d));
   };
 
-  const handleConfirmDelete = () => {
-    if (!deleteTarget) return;
-    biometricService.removeDevice(deleteTarget.id);
-    showToast(t.biometric.toast.deleted, "success");
-    setDeleteTarget(null);
-    setRefreshTick((v) => v + 1);
-  };
-
   return (
     <div className="space-y-6">
       <PageHeader
         title={t.biometric.title}
-        subtitle={t.biometric.subtitle}
         actions={
-          <>
-            <Button variant="outline" size="lg" onClick={handleSyncAll}>
-              <RefreshCw className="h-5 w-5" />
-              {t.biometric.syncAllDevices}
-            </Button>
-            <Button
-              size="lg"
-              onClick={() => {
-                setEditingDevice(null);
-                setFormOpen(true);
-              }}
-            >
-              <Plus className="h-5 w-5" />
-              {t.biometric.addDevice}
-            </Button>
-          </>
+          <Button
+            variant="outline"
+            size="lg"
+            className="w-full sm:w-auto"
+            onClick={handleSyncAll}
+          >
+            <RefreshCw className="h-5 w-5 shrink-0" />
+            {t.biometric.syncAttendance}
+          </Button>
         }
       />
 
-      {/* Explicit Demo / Simulation Banner */}
-      <div className="flex items-start gap-3.5 rounded-2xl glass-panel border-blue-400/40 dark:border-blue-400/20 bg-blue-500/10 p-4 text-blue-950 dark:text-blue-100">
-        <Info className="mt-0.5 h-6 w-6 shrink-0 text-blue-600 dark:text-blue-400" />
-        <div>
-          <p className="text-base font-bold">
-            {t.biometric.simulationBannerTitle}
-          </p>
-          <p className="mt-0.5 text-sm leading-relaxed opacity-90">
-            {t.biometric.simulationBannerDesc}
-          </p>
-        </div>
-      </div>
+      {/* Router IP Configuration */}
+      <Card>
+        <CardContent className="p-4 sm:p-5">
+          <form
+            onSubmit={handleSaveRouterIp}
+            className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between"
+          >
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Router className="h-4 w-4 text-muted-foreground shrink-0" />
+                <Label htmlFor="router-ip-input" className="text-sm font-bold">
+                  {t.biometric.routerConfigTitle}
+                </Label>
+                <Badge variant="outline" className="text-xs">
+                  {t.biometric.routerIpLabel}: {savedRouterIp}
+                </Badge>
+              </div>
+              <p className="break-words text-xs text-muted-foreground">
+                {t.biometric.routerConfigDesc}
+              </p>
+            </div>
 
-      {/* Devices List */}
-      {devices.length === 0 ? (
-        <EmptyState
-          icon={Fingerprint}
-          title={t.app.noData}
-          actionLabel={t.biometric.addDevice}
-          onAction={() => {
-            setEditingDevice(null);
-            setFormOpen(true);
-          }}
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {devices.map((dev) => {
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <Input
+                id="router-ip-input"
+                value={routerIpInput}
+                onChange={(e) => setRouterIpInput(e.target.value)}
+                placeholder="192.168.1.1"
+                className="sm:w-44"
+              />
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:flex gap-2">
+                <Button type="submit" size="default" className="w-full sm:w-auto px-3 sm:px-4 text-xs sm:text-sm">
+                  {t.biometric.applyRouterIp}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="default"
+                  className="w-full sm:w-auto px-3 sm:px-4 text-xs sm:text-sm"
+                  disabled={detectingRouter}
+                  onClick={() => void handleDetectRouter()}
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 shrink-0 ${detectingRouter ? "animate-spin" : ""}`}
+                  />
+                  {t.biometric.detectRouter}
+                </Button>
+              </div>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      {/* Single ESSL Device Card */}
+      <div className="grid grid-cols-1 gap-4">
+        {devices.map((dev) => {
             const isSyncing = syncingIds.includes(dev.id);
             const displayStatus = isSyncing ? "Syncing" : dev.status;
 
             return (
               <Card key={dev.id}>
-                <CardContent className="p-5 sm:p-6 space-y-4">
+                <CardContent className="p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex items-center gap-3.5">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                        <Fingerprint className="h-6 w-6" />
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
+                        <Fingerprint className="h-5 w-5" />
                       </div>
-                      <div>
-                        <h3 className="text-lg font-bold text-foreground">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="break-words text-base font-semibold leading-snug text-foreground">
                           {dev.name}
                         </h3>
-                        <p className="text-sm text-muted-foreground">
+                        <p className="break-words text-xs sm:text-sm text-muted-foreground">
                           {dev.location}
                         </p>
                       </div>
@@ -185,26 +240,26 @@ export const BiometricPage: React.FC = () => {
                     <DeviceStatusBadge status={displayStatus} />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 rounded-xl bg-muted/40 p-3.5 text-sm sm:grid-cols-4">
-                    <div>
+                  <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/30 p-3 text-xs sm:text-sm sm:grid-cols-4">
+                    <div className="min-w-0">
                       <p className="text-xs text-muted-foreground">
                         {t.biometric.table.model}
                       </p>
-                      <p className="font-semibold">{dev.model}</p>
+                      <p className="break-words font-semibold">{dev.model}</p>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-xs text-muted-foreground">
                         {t.biometric.table.ipAddress}
                       </p>
-                      <p className="font-semibold">{dev.ipAddress}</p>
+                      <p className="break-words font-semibold">{dev.ipAddress}</p>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-xs text-muted-foreground">
                         {t.biometric.table.deviceId}
                       </p>
-                      <p className="font-semibold">{dev.deviceId}</p>
+                      <p className="break-words font-semibold">{dev.deviceId}</p>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-xs text-muted-foreground">
                         {t.biometric.table.totalPunchRecords}
                       </p>
@@ -221,44 +276,39 @@ export const BiometricPage: React.FC = () => {
                     </strong>
                   </p>
 
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="grid grid-cols-1 min-[390px]:grid-cols-2 min-[480px]:grid-cols-3 gap-2 pt-1 sm:flex sm:flex-wrap">
                     <Button
                       variant="default"
                       size="sm"
+                      className="min-h-[42px] px-3 text-xs min-[390px]:text-sm"
                       disabled={isSyncing}
                       onClick={() => handleSyncDevice(dev)}
                     >
                       <RefreshCw
-                        className={`h-4 w-4 ${isSyncing ? "animate-spin" : ""}`}
+                        className={`h-4 w-4 shrink-0 ${isSyncing ? "animate-spin" : ""}`}
                       />
                       {t.biometric.syncAttendance}
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
+                      className="min-h-[42px] px-3 text-xs min-[390px]:text-sm"
                       onClick={() => setLogsDevice(dev)}
                     >
-                      <FileText className="h-4 w-4" />
+                      <FileText className="h-4 w-4 shrink-0" />
                       {t.biometric.viewLogs}
                     </Button>
                     <Button
                       variant="secondary"
                       size="sm"
+                      className="min-h-[42px] px-3 text-xs min-[390px]:text-sm min-[390px]:col-span-2 min-[480px]:col-span-1"
                       onClick={() => {
                         setEditingDevice(dev);
                         setFormOpen(true);
                       }}
                     >
-                      <Pencil className="h-4 w-4" />
+                      <Pencil className="h-4 w-4 shrink-0" />
                       {t.app.edit}
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => setDeleteTarget(dev)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      {t.app.delete}
                     </Button>
                   </div>
                 </CardContent>
@@ -266,15 +316,18 @@ export const BiometricPage: React.FC = () => {
             );
           })}
         </div>
-      )}
 
-      {/* Add / Edit Device Modal */}
-      <DeviceFormModal
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        device={editingDevice}
-        onSaved={() => setRefreshTick((v) => v + 1)}
-      />
+      {/* Edit Single Device Modal (lazily loaded on open) */}
+      {formOpen && (
+        <Suspense fallback={null}>
+          <DeviceFormModal
+            open={formOpen}
+            onOpenChange={setFormOpen}
+            device={editingDevice}
+            onSaved={() => setRefreshTick((v) => v + 1)}
+          />
+        </Suspense>
+      )}
 
       {/* Simulated Punch Logs Modal */}
       <Dialog
@@ -295,7 +348,7 @@ export const BiometricPage: React.FC = () => {
 
           {deviceLogs.length === 0 ? (
             <EmptyState title={t.biometric.logsModal.noLogs} />
-          ) : (
+          ) : isSmUp ? (
             <Table>
               <TableHeader>
                 <TableRow>
@@ -322,37 +375,55 @@ export const BiometricPage: React.FC = () => {
                           log.punchType === "IN" ? "success" : "secondary"
                         }
                       >
-                        {log.punchType}
+                        {t.biometric.logsModal.punchTypes[log.punchType] ||
+                          log.punchType}
                       </Badge>
                     </TableCell>
-                    <TableCell>{log.verifyMode}</TableCell>
+                    <TableCell>
+                      {t.biometric.logsModal.verifyModes[
+                        log.verifyMode as keyof typeof t.biometric.logsModal.verifyModes
+                      ] || log.verifyMode}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
+          ) : (
+            /* Mobile Punch Log Cards */
+            <div className="space-y-2.5">
+              {deviceLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="rounded-lg border border-border bg-muted/20 p-3 space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="min-w-0 break-words text-sm font-bold text-foreground">
+                      {log.employeeName} ({log.employeeId})
+                    </span>
+                    <Badge
+                      variant={log.punchType === "IN" ? "success" : "secondary"}
+                    >
+                      {t.biometric.logsModal.punchTypes[log.punchType] ||
+                        log.punchType}
+                    </Badge>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+                    <span>
+                      {log.biometricId} •{" "}
+                      {t.biometric.logsModal.verifyModes[
+                        log.verifyMode as keyof typeof t.biometric.logsModal.verifyModes
+                      ] || log.verifyMode}
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {log.punchTime}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </DialogContent>
       </Dialog>
-
-      {/* Delete Confirmation */}
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
-        }}
-        title={t.biometric.deleteTitle}
-        description={
-          deleteTarget
-            ? formatText(t.biometric.deleteMessage, {
-                name: deleteTarget.name,
-                id: deleteTarget.deviceId,
-              })
-            : ""
-        }
-        confirmLabel={t.app.delete}
-        variant="destructive"
-        onConfirm={handleConfirmDelete}
-      />
     </div>
   );
 };

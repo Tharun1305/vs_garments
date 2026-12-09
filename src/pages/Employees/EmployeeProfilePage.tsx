@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { Suspense, lazy, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -17,7 +17,6 @@ import {
   AttendanceStatusBadge,
   EmployeeStatusBadge,
 } from "@/components/common/StatusBadge";
-import { EmployeeFormModal } from "@/components/forms/EmployeeFormModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,13 +30,21 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
 import { formatCurrencyINR, formatDateDDMMYYYY } from "@/utils/dateFormatter";
 
+const EmployeeFormModal = lazy(() =>
+  import("@/components/forms/EmployeeFormModal").then((m) => ({
+    default: m.EmployeeFormModal,
+  }))
+);
+
 export const EmployeeProfilePage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const { t, translateDept, translateDesignation } = useLanguage();
+  const isDesktop = useMediaQuery("(min-width: 768px)");
   const [refreshTick, setRefreshTick] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
 
@@ -78,59 +85,59 @@ export const EmployeeProfilePage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="outline" asChild>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="outline" size="sm" className="min-h-[40px] px-3" asChild>
           <Link to="/employees">
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4 shrink-0" />
             {t.employees.profile.backToList}
           </Link>
         </Button>
-        <Button onClick={() => setEditOpen(true)}>
-          <Pencil className="h-4 w-4" />
+        <Button size="sm" className="min-h-[40px] px-3.5" onClick={() => setEditOpen(true)}>
+          <Pencil className="h-4 w-4 shrink-0" />
           {t.employees.editEmployee}
         </Button>
       </div>
 
       {/* Employee Profile Header Card */}
       <Card>
-        <CardContent className="p-6">
+        <CardContent className="p-4 sm:p-5">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-4 sm:gap-5">
+            <div className="flex min-w-0 items-center gap-3.5 sm:gap-5">
               <EmployeeAvatar
                 name={employee.fullName}
                 photo={employee.photo}
                 size="lg"
               />
-              <div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="text-2xl font-bold text-foreground">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="break-words text-lg sm:text-xl font-semibold leading-snug text-foreground">
                     {employee.fullName}
                   </h1>
                   <Badge variant="default">{employee.id}</Badge>
                   <EmployeeStatusBadge status={employee.status} />
                 </div>
-                <p className="mt-1 text-base font-medium text-muted-foreground">
+                <p className="mt-1 break-words text-xs sm:text-sm font-medium text-muted-foreground">
                   {translateDesignation(employee.designation)} •{" "}
                   {translateDept(employee.department)}
                 </p>
-                <div className="mt-2 flex flex-wrap gap-4 text-sm text-muted-foreground">
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs sm:text-sm text-muted-foreground">
                   <span className="inline-flex items-center gap-1.5">
-                    <Phone className="h-4 w-4 text-primary" />
-                    {employee.phone}
+                    <Phone className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <span>{employee.phone}</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <Fingerprint className="h-4 w-4 text-primary" />
-                    {employee.biometricId}
+                    <Fingerprint className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <span className="break-all">{employee.biometricId}</span>
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="rounded-xl border bg-muted/40 px-5 py-3 text-left sm:text-right">
-              <p className="text-sm text-muted-foreground">
+            <div className="rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-left sm:text-right">
+              <p className="text-xs text-muted-foreground">
                 {t.employees.table.salary}
               </p>
-              <p className="text-2xl font-extrabold text-primary">
+              <p className="text-lg sm:text-xl font-bold text-foreground tabular-nums">
                 {formatCurrencyINR(employee.monthlySalary)}
               </p>
             </div>
@@ -161,30 +168,30 @@ export const EmployeeProfilePage: React.FC = () => {
               <CardTitle>{t.employees.profile.personalDetails}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex justify-between border-b pb-3">
+              <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-b pb-3">
                 <span className="text-muted-foreground">
                   {t.employees.table.employeeId}
                 </span>
-                <span className="font-semibold">{employee.id}</span>
+                <span className="font-semibold break-words">{employee.id}</span>
               </div>
-              <div className="flex justify-between border-b pb-3">
+              <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-b pb-3">
                 <span className="text-muted-foreground">
                   {t.employees.profile.phone}
                 </span>
-                <span className="font-semibold">{employee.phone}</span>
+                <span className="font-semibold break-words">{employee.phone}</span>
               </div>
-              <div className="flex justify-between border-b pb-3">
+              <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-b pb-3">
                 <span className="text-muted-foreground">
                   {t.employees.profile.biometricId}
                 </span>
-                <span className="font-semibold">{employee.biometricId}</span>
+                <span className="font-semibold break-words">{employee.biometricId}</span>
               </div>
-              <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                 <span className="inline-flex items-center gap-1.5 text-muted-foreground shrink-0">
                   <MapPin className="h-4 w-4" />
                   {t.employees.profile.address}
                 </span>
-                <span className="text-right font-medium">
+                <span className="text-left sm:text-right font-medium break-words min-w-0">
                   {employee.address}
                 </span>
               </div>
@@ -197,37 +204,40 @@ export const EmployeeProfilePage: React.FC = () => {
             <CardHeader>
               <CardTitle>{t.employees.profile.jobDetails}</CardTitle>
             </CardHeader>
-            <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="rounded-xl border p-4">
-                <p className="text-sm text-muted-foreground">
+            <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border border-border p-3.5">
+                <p className="text-xs text-muted-foreground">
                   {t.employees.table.department}
                 </p>
-                <p className="mt-1 text-lg font-bold">
+                <p className="mt-1 text-sm sm:text-base font-semibold">
                   {translateDept(employee.department)}
                 </p>
               </div>
-              <div className="rounded-xl border p-4">
-                <p className="text-sm text-muted-foreground">
+              <div className="rounded-lg border border-border p-3.5">
+                <p className="text-xs text-muted-foreground">
                   {t.employees.table.designation}
                 </p>
-                <p className="mt-1 text-lg font-bold">
+                <p className="mt-1 text-sm sm:text-base font-semibold">
                   {translateDesignation(employee.designation)}
                 </p>
               </div>
-              <div className="rounded-xl border p-4">
-                <p className="text-sm text-muted-foreground">
+              <div className="rounded-lg border border-border p-3.5">
+                <p className="text-xs text-muted-foreground">
                   {t.employees.profile.joiningDate}
                 </p>
-                <p className="mt-1 text-lg font-bold">
+                <p className="mt-1 text-sm sm:text-base font-semibold">
                   {formatDateDDMMYYYY(employee.joiningDate)}
                 </p>
               </div>
-              <div className="rounded-xl border p-4">
-                <p className="text-sm text-muted-foreground">
+              <div className="rounded-lg border border-border p-3.5">
+                <p className="text-xs text-muted-foreground">
                   {t.employees.profile.shift}
                 </p>
-                <p className="mt-1 text-lg font-bold">
-                  {employee.shift || "General Shift (09:00 - 18:00)"}
+                <p className="mt-1 text-sm sm:text-base font-semibold">
+                  {employee.shift &&
+                  employee.shift !== "General Shift (09:00 - 18:00)"
+                    ? employee.shift
+                    : t.settings.working.defaultShift}
                 </p>
               </div>
             </CardContent>
@@ -240,28 +250,28 @@ export const EmployeeProfilePage: React.FC = () => {
               <CardTitle>{t.employees.profile.attendanceHistory}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-3 gap-3">
-                <div className="rounded-xl bg-emerald-50 p-3 text-center dark:bg-emerald-950/30">
-                  <p className="text-xs font-medium text-muted-foreground">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                <div className="min-w-0 rounded-lg border border-border bg-muted/40 p-2.5 sm:p-3 text-center">
+                  <p className="break-words text-[11px] sm:text-xs font-medium text-muted-foreground">
                     {t.attendance.summary.present}
                   </p>
-                  <p className="text-xl font-bold text-emerald-700 dark:text-emerald-300">
+                  <p className="text-lg sm:text-xl font-bold text-emerald-600 dark:text-emerald-400">
                     {presentCount}
                   </p>
                 </div>
-                <div className="rounded-xl bg-amber-50 p-3 text-center dark:bg-amber-950/30">
-                  <p className="text-xs font-medium text-muted-foreground">
+                <div className="min-w-0 rounded-lg border border-border bg-muted/40 p-2.5 sm:p-3 text-center">
+                  <p className="break-words text-[11px] sm:text-xs font-medium text-muted-foreground">
                     {t.attendance.summary.halfDay}
                   </p>
-                  <p className="text-xl font-bold text-amber-700 dark:text-amber-300">
+                  <p className="text-lg sm:text-xl font-bold text-amber-600 dark:text-amber-400">
                     {halfDayCount}
                   </p>
                 </div>
-                <div className="rounded-xl bg-red-50 p-3 text-center dark:bg-red-950/30">
-                  <p className="text-xs font-medium text-muted-foreground">
+                <div className="min-w-0 rounded-lg border border-border bg-muted/40 p-2.5 sm:p-3 text-center">
+                  <p className="break-words text-[11px] sm:text-xs font-medium text-muted-foreground">
                     {t.attendance.summary.absent}
                   </p>
-                  <p className="text-xl font-bold text-red-700 dark:text-red-300">
+                  <p className="text-lg sm:text-xl font-bold text-red-600 dark:text-red-400">
                     {absentCount}
                   </p>
                 </div>
@@ -269,7 +279,7 @@ export const EmployeeProfilePage: React.FC = () => {
 
               {attendanceHistory.length === 0 ? (
                 <EmptyState title={t.employees.profile.noAttendanceHistory} />
-              ) : (
+              ) : isDesktop ? (
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -306,18 +316,68 @@ export const EmployeeProfilePage: React.FC = () => {
                     ))}
                   </TableBody>
                 </Table>
+              ) : (
+                /* Mobile Attendance History Cards */
+                <div className="space-y-2.5">
+                  {attendanceHistory.map((rec) => (
+                    <div
+                      key={rec.id}
+                      className="rounded-lg border border-border bg-muted/20 p-3.5 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-foreground">
+                          {formatDateDDMMYYYY(rec.date)}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <AttendanceStatusBadge status={rec.status} />
+                          <AttendanceSourceBadge source={rec.source} />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
+                        <span className="min-w-0 break-words">
+                          {t.attendance.table.checkIn}:{" "}
+                          <strong className="text-foreground">
+                            {rec.checkIn || "-"}
+                          </strong>
+                        </span>
+                        <span className="min-w-0 break-words">
+                          {t.attendance.table.checkOut}:{" "}
+                          <strong className="text-foreground">
+                            {rec.checkOut || "-"}
+                          </strong>
+                        </span>
+                        <span className="min-w-0 break-words">
+                          {t.attendance.table.workingHours}:{" "}
+                          <strong className="text-foreground">
+                            {rec.workingHours} {t.app.hrs}
+                          </strong>
+                        </span>
+                        <span className="min-w-0 break-words">
+                          {t.attendance.table.overtime}:{" "}
+                          <strong className="text-emerald-600 dark:text-emerald-400">
+                            {rec.overtimeHours} {t.app.hrs}
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
             </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
 
-      <EmployeeFormModal
-        open={editOpen}
-        onOpenChange={setEditOpen}
-        employee={employee}
-        onSaved={() => setRefreshTick((v) => v + 1)}
-      />
+      {editOpen && (
+        <Suspense fallback={null}>
+          <EmployeeFormModal
+            open={editOpen}
+            onOpenChange={setEditOpen}
+            employee={employee}
+            onSaved={() => setRefreshTick((v) => v + 1)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

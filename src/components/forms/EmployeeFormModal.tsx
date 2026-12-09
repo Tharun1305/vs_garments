@@ -203,8 +203,8 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
           {/* Section 1: Personal Information */}
-          <div className="rounded-2xl border bg-muted/30 p-4 sm:p-5 space-y-4">
-            <h4 className="text-base font-bold text-primary">
+          <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-4">
+            <h4 className="text-sm font-semibold text-foreground">
               {t.employees.form.sectionBasic}
             </h4>
 
@@ -217,7 +217,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
               <div className="space-y-2">
                 <Label>{t.employees.form.photo}</Label>
                 <div className="flex flex-wrap gap-2">
-                  <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border bg-background px-4 py-2 text-sm font-semibold hover:bg-accent">
+                  <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3.5 py-1.5 text-sm font-medium hover:bg-accent">
                     <Upload className="h-4 w-4" />
                     {t.employees.form.uploadPhoto}
                     <input
@@ -304,8 +304,8 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           </div>
 
           {/* Section 2: Job & Biometric Details */}
-          <div className="rounded-2xl border bg-muted/30 p-4 sm:p-5 space-y-4">
-            <h4 className="text-base font-bold text-primary">
+          <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-4">
+            <h4 className="text-sm font-semibold text-foreground">
               {t.employees.form.sectionJob}
             </h4>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -380,8 +380,8 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           </div>
 
           {/* Section 3: Salary & Status */}
-          <div className="rounded-2xl border bg-muted/30 p-4 sm:p-5 space-y-4">
-            <h4 className="text-base font-bold text-primary">
+          <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-4">
+            <h4 className="text-sm font-semibold text-foreground">
               {t.employees.form.sectionSalary}
             </h4>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

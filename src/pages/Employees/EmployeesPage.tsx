@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ChevronLeft,
@@ -15,7 +15,6 @@ import { EmployeeAvatar } from "@/components/common/EmployeeAvatar";
 import { EmptyState } from "@/components/common/EmptyState";
 import { PageHeader } from "@/components/common/PageHeader";
 import { EmployeeStatusBadge } from "@/components/common/StatusBadge";
-import { EmployeeFormModal } from "@/components/forms/EmployeeFormModal";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -29,20 +28,176 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useToast } from "@/hooks/useToast";
 import { employeeService } from "@/services/employeeService";
 import { settingsService } from "@/services/settingsService";
 import type { Employee } from "@/types";
 import { formatCurrencyINR } from "@/utils/dateFormatter";
 
+const EmployeeFormModal = lazy(() =>
+  import("@/components/forms/EmployeeFormModal").then((m) => ({
+    default: m.EmployeeFormModal,
+  }))
+);
+
 const PAGE_SIZE = 15;
+
+interface EmployeeItemProps {
+  emp: Employee;
+  deptLabel: string;
+  designationLabel: string;
+  viewLabel: string;
+  editLabel: string;
+  deleteLabel: string;
+  onEdit: (emp: Employee) => void;
+  onDelete: (emp: Employee) => void;
+}
+
+const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
+  ({
+    emp,
+    deptLabel,
+    designationLabel,
+    viewLabel,
+    editLabel,
+    deleteLabel,
+    onEdit,
+    onDelete,
+  }) => (
+    <TableRow>
+      <TableCell>
+        <EmployeeAvatar name={emp.fullName} photo={emp.photo} size="sm" />
+      </TableCell>
+      <TableCell className="font-semibold text-primary whitespace-nowrap">
+        {emp.id}
+      </TableCell>
+      <TableCell>
+        <Link
+          to={`/employees/${emp.id}`}
+          className="font-semibold text-foreground hover:text-primary hover:underline"
+        >
+          {emp.fullName}
+        </Link>
+        <p className="text-xs text-muted-foreground">{designationLabel}</p>
+      </TableCell>
+      <TableCell>{deptLabel}</TableCell>
+      <TableCell className="whitespace-nowrap">{emp.phone}</TableCell>
+      <TableCell className="font-semibold whitespace-nowrap">
+        {formatCurrencyINR(emp.monthlySalary)}
+      </TableCell>
+      <TableCell>
+        <EmployeeStatusBadge status={emp.status} />
+      </TableCell>
+      <TableCell>
+        <div className="flex items-center justify-end gap-1.5">
+          <Button variant="outline" size="sm" className="whitespace-nowrap" asChild>
+            <Link to={`/employees/${emp.id}`}>
+              <Eye className="h-4 w-4 shrink-0" />
+              {viewLabel}
+            </Link>
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="whitespace-nowrap"
+            onClick={() => onEdit(emp)}
+          >
+            <Pencil className="h-4 w-4 shrink-0" />
+            {editLabel}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
+            onClick={() => onDelete(emp)}
+            title={deleteLabel}
+            aria-label={deleteLabel}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+      </TableCell>
+    </TableRow>
+  )
+);
+EmployeeDesktopRow.displayName = "EmployeeDesktopRow";
+
+const EmployeeMobileCard = React.memo<EmployeeItemProps>(
+  ({
+    emp,
+    deptLabel,
+    viewLabel,
+    editLabel,
+    deleteLabel,
+    onEdit,
+    onDelete,
+  }) => (
+    <Card className="cv-card">
+      <CardContent className="p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2.5">
+          <div className="flex items-center gap-3 min-w-[165px] flex-1">
+            <EmployeeAvatar name={emp.fullName} photo={emp.photo} size="md" />
+            <div className="min-w-0 flex-1">
+              <Link
+                to={`/employees/${emp.id}`}
+                className="block break-words text-base font-bold leading-snug text-foreground hover:text-primary"
+              >
+                {emp.fullName}
+              </Link>
+              <p className="break-words text-sm text-muted-foreground">
+                {emp.id} • {deptLabel}
+              </p>
+            </div>
+          </div>
+          <EmployeeStatusBadge status={emp.status} />
+        </div>
+        <div className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
+          <span>{emp.phone}</span>
+          <span className="font-semibold text-foreground">
+            {formatCurrencyINR(emp.monthlySalary)}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button variant="outline" size="sm" className="min-h-[40px] min-w-[90px] flex-1" asChild>
+            <Link to={`/employees/${emp.id}`}>
+              <Eye className="h-4 w-4 shrink-0" />
+              {viewLabel}
+            </Link>
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="min-h-[40px] min-w-[90px] flex-1"
+            onClick={() => onEdit(emp)}
+          >
+            <Pencil className="h-4 w-4 shrink-0" />
+            {editLabel}
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            className="min-h-[40px] min-w-[40px] shrink-0"
+            aria-label={deleteLabel}
+            onClick={() => onDelete(emp)}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  )
+);
+EmployeeMobileCard.displayName = "EmployeeMobileCard";
 
 export const EmployeesPage: React.FC = () => {
   const { t, translateDept, translateDesignation, formatText } = useLanguage();
   const { showToast } = useToast();
+  const isDesktop = useMediaQuery("(min-width: 1280px)");
 
   const [refreshTick, setRefreshTick] = useState(0);
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   const [deptFilter, setDeptFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [page, setPage] = useState(1);
@@ -52,7 +207,10 @@ export const EmployeesPage: React.FC = () => {
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Employee | null>(null);
 
-  const settings = settingsService.get();
+  const settings = useMemo(() => {
+    void refreshTick;
+    return settingsService.get();
+  }, [refreshTick]);
 
   const employees = useMemo(() => {
     void refreshTick;
@@ -60,7 +218,7 @@ export const EmployeesPage: React.FC = () => {
   }, [refreshTick]);
 
   const filteredEmployees = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return employees.filter((emp) => {
       if (deptFilter !== "ALL" && emp.department !== deptFilter) return false;
       if (statusFilter !== "ALL" && emp.status !== statusFilter) return false;
@@ -73,11 +231,11 @@ export const EmployeesPage: React.FC = () => {
         String(emp.rNo || "").includes(q)
       );
     });
-  }, [employees, search, deptFilter, statusFilter]);
+  }, [employees, deferredSearch, deptFilter, statusFilter]);
 
   useEffect(() => {
     setPage(1);
-  }, [search, deptFilter, statusFilter]);
+  }, [deferredSearch, deptFilter, statusFilter]);
 
   const totalPages = Math.max(
     1,
@@ -91,15 +249,19 @@ export const EmployeesPage: React.FC = () => {
     return filteredEmployees.slice(start, start + PAGE_SIZE);
   }, [filteredEmployees, safePage, showAll]);
 
-  const handleOpenAdd = () => {
+  const handleOpenAdd = useCallback(() => {
     setEditingEmployee(null);
     setFormOpen(true);
-  };
+  }, []);
 
-  const handleOpenEdit = (emp: Employee) => {
+  const handleOpenEdit = useCallback((emp: Employee) => {
     setEditingEmployee(emp);
     setFormOpen(true);
-  };
+  }, []);
+
+  const handleRequestDelete = useCallback((emp: Employee) => {
+    setDeleteTarget(emp);
+  }, []);
 
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;
@@ -113,10 +275,9 @@ export const EmployeesPage: React.FC = () => {
     <div className="space-y-5">
       <PageHeader
         title={t.employees.title}
-        subtitle={t.employees.subtitle}
         actions={
-          <Button size="lg" onClick={handleOpenAdd}>
-            <UserPlus className="h-5 w-5" />
+          <Button size="lg" onClick={handleOpenAdd} className="w-full sm:w-auto">
+            <UserPlus className="h-5 w-5 shrink-0" />
             {t.employees.addEmployee}
           </Button>
         }
@@ -124,7 +285,7 @@ export const EmployeesPage: React.FC = () => {
 
       {/* Search & Filter Toolbar */}
       <Card>
-        <CardContent className="p-4">
+        <CardContent className="p-4 sm:p-5">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
             <div className="relative md:col-span-6">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -175,7 +336,7 @@ export const EmployeesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowAll((v) => !v)}
-                className="font-semibold text-primary hover:underline"
+                className="inline-flex min-h-[36px] items-center rounded-md px-2.5 py-1 text-sm font-semibold text-[#3478F6] hover:bg-accent transition-colors cursor-pointer"
               >
                 {showAll ? t.employees.paginatedView : t.employees.showAll}
               </button>
@@ -194,154 +355,62 @@ export const EmployeesPage: React.FC = () => {
         />
       ) : (
         <>
-          <Card className="hidden md:block overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t.employees.table.photo}</TableHead>
-                  <TableHead>{t.employees.table.employeeId}</TableHead>
-                  <TableHead>{t.employees.table.name}</TableHead>
-                  <TableHead>{t.employees.table.department}</TableHead>
-                  <TableHead>{t.employees.table.phone}</TableHead>
-                  <TableHead>{t.employees.table.salary}</TableHead>
-                  <TableHead>{t.employees.table.status}</TableHead>
-                  <TableHead className="text-right">
-                    {t.employees.table.actions}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleEmployees.map((emp) => (
-                  <TableRow key={emp.id}>
-                    <TableCell>
-                      <EmployeeAvatar
-                        name={emp.fullName}
-                        photo={emp.photo}
-                        size="sm"
-                      />
-                    </TableCell>
-                    <TableCell className="font-semibold text-primary whitespace-nowrap">
-                      {emp.id}
-                    </TableCell>
-                    <TableCell>
-                      <Link
-                        to={`/employees/${emp.id}`}
-                        className="font-semibold text-foreground hover:text-primary hover:underline"
-                      >
-                        {emp.fullName}
-                      </Link>
-                      <p className="text-xs text-muted-foreground">
-                        {translateDesignation(emp.designation)}
-                      </p>
-                    </TableCell>
-                    <TableCell>{translateDept(emp.department)}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {emp.phone}
-                    </TableCell>
-                    <TableCell className="font-semibold whitespace-nowrap">
-                      {formatCurrencyINR(emp.monthlySalary)}
-                    </TableCell>
-                    <TableCell>
-                      <EmployeeStatusBadge status={emp.status} />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center justify-end gap-1.5">
-                        <Button variant="outline" size="sm" asChild>
-                          <Link to={`/employees/${emp.id}`}>
-                            <Eye className="h-4 w-4" />
-                            {t.app.view}
-                          </Link>
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => handleOpenEdit(emp)}
-                        >
-                          <Pencil className="h-4 w-4" />
-                          {t.app.edit}
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
-                          onClick={() => setDeleteTarget(emp)}
-                          title={t.app.delete}
-                          aria-label={t.app.delete}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
+          {isDesktop ? (
+            <Card className="overflow-hidden">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t.employees.table.photo}</TableHead>
+                    <TableHead>{t.employees.table.employeeId}</TableHead>
+                    <TableHead>{t.employees.table.name}</TableHead>
+                    <TableHead>{t.employees.table.department}</TableHead>
+                    <TableHead>{t.employees.table.phone}</TableHead>
+                    <TableHead>{t.employees.table.salary}</TableHead>
+                    <TableHead>{t.employees.table.status}</TableHead>
+                    <TableHead className="text-right">
+                      {t.employees.table.actions}
+                    </TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
-
-          {/* Mobile Cards */}
-          <div className="grid grid-cols-1 gap-3 md:hidden">
-            {visibleEmployees.map((emp) => (
-              <Card key={emp.id}>
-                <CardContent className="p-4 space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <EmployeeAvatar
-                        name={emp.fullName}
-                        photo={emp.photo}
-                        size="md"
-                      />
-                      <div className="min-w-0">
-                        <Link
-                          to={`/employees/${emp.id}`}
-                          className="block truncate text-base font-bold text-foreground hover:text-primary"
-                        >
-                          {emp.fullName}
-                        </Link>
-                        <p className="text-sm text-muted-foreground">
-                          {emp.id} • {translateDept(emp.department)}
-                        </p>
-                      </div>
-                    </div>
-                    <EmployeeStatusBadge status={emp.status} />
-                  </div>
-                  <div className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
-                    <span>{emp.phone}</span>
-                    <span className="font-semibold text-foreground">
-                      {formatCurrencyINR(emp.monthlySalary)}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <Button variant="outline" size="sm" className="flex-1" asChild>
-                      <Link to={`/employees/${emp.id}`}>
-                        <Eye className="h-4 w-4" />
-                        {t.app.view}
-                      </Link>
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="flex-1"
-                      onClick={() => handleOpenEdit(emp)}
-                    >
-                      <Pencil className="h-4 w-4" />
-                      {t.app.edit}
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => setDeleteTarget(emp)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+                </TableHeader>
+                <TableBody>
+                  {visibleEmployees.map((emp) => (
+                    <EmployeeDesktopRow
+                      key={emp.id}
+                      emp={emp}
+                      deptLabel={translateDept(emp.department)}
+                      designationLabel={translateDesignation(emp.designation)}
+                      viewLabel={t.app.view}
+                      editLabel={t.app.edit}
+                      deleteLabel={t.app.delete}
+                      onEdit={handleOpenEdit}
+                      onDelete={handleRequestDelete}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
+          ) : (
+            /* Mobile & Tablet Cards (1-col mobile, 2-col tablet <1280px) */
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {visibleEmployees.map((emp) => (
+                <EmployeeMobileCard
+                  key={emp.id}
+                  emp={emp}
+                  deptLabel={translateDept(emp.department)}
+                  designationLabel={translateDesignation(emp.designation)}
+                  viewLabel={t.app.view}
+                  editLabel={t.app.edit}
+                  deleteLabel={t.app.delete}
+                  onEdit={handleOpenEdit}
+                  onDelete={handleRequestDelete}
+                />
+              ))}
+            </div>
+          )}
 
           {/* Clean Pagination Controls */}
           {!showAll && totalPages > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5">
               <span className="text-sm font-medium text-muted-foreground">
                 {formatText(t.employees.pageOf, {
                   page: safePage,
@@ -373,13 +442,17 @@ export const EmployeesPage: React.FC = () => {
         </>
       )}
 
-      {/* Add / Edit Employee Modal */}
-      <EmployeeFormModal
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        employee={editingEmployee}
-        onSaved={() => setRefreshTick((v) => v + 1)}
-      />
+      {/* Add / Edit Employee Modal (lazily loaded on open) */}
+      {formOpen && (
+        <Suspense fallback={null}>
+          <EmployeeFormModal
+            open={formOpen}
+            onOpenChange={setFormOpen}
+            employee={editingEmployee}
+            onSaved={() => setRefreshTick((v) => v + 1)}
+          />
+        </Suspense>
+      )}
 
       {/* Delete Confirmation */}
       <ConfirmDialog

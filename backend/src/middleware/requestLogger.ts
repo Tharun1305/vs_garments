@@ -1,9 +1,4 @@
 import type { NextFunction, Request, Response } from "express";
-
-/**
- * Logs API request metadata safely.
- * Never logs Authorization headers, API keys, or raw user message payloads.
- */
 export function requestLogger(
   req: Request,
   res: Response,
