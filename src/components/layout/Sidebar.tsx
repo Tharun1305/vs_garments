@@ -6,6 +6,7 @@ import {
   Fingerprint,
   LayoutDashboard,
   LogOut,
+  Receipt,
   Settings,
   Users,
   X,
@@ -74,6 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       label: t.nav.groupOperations,
       items: [
         { to: "/biometric", label: t.nav.biometric, icon: Fingerprint },
+        { to: "/gst-invoice", label: t.nav.gstInvoice, icon: Receipt },
       ],
     },
     {

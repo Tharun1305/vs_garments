@@ -10,6 +10,9 @@ export const STORAGE_KEYS = {
   PAYROLL_RUNS: "vsg_hrms_payroll_runs_v1",
   LEAVES: "vsg_hrms_leaves_v1",
   SETTINGS: "vsg_hrms_settings_v1",
+  GST_INVOICES: "vsg_hrms_gst_invoices_v1",
+  GST_PARTIES: "vsg_hrms_gst_parties_v1",
+  GST_ITEMS: "vsg_hrms_gst_items_v1",
 } as const;
 
 const memoryCache = new Map<string, unknown>();
