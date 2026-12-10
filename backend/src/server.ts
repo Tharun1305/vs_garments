@@ -7,9 +7,9 @@ async function bootstrap() {
   await Promise.all([db.init(), mongo.init()]);
   const app = createApp();
 
-  const server = app.listen(env.port, () => {
+  const server = app.listen(env.port, "0.0.0.0", () => {
     console.log(
-      `VS GARMENTS HRMS Backend running on http://localhost:${env.port} (cache: ${db.getBackendType()}, mongo: ${mongo.getBackendType()})`
+      `VS GARMENTS HRMS Backend running on http://0.0.0.0:${env.port} (cache: ${db.getBackendType()}, mongo: ${mongo.getBackendType()})`
     );
   });
 

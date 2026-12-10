@@ -21,6 +21,7 @@ class DatabaseManager {
     try {
       this.pool = new Pool({
         connectionString: env.databaseUrl,
+        ssl: env.nodeEnv === "production" ? { rejectUnauthorized: false } : undefined,
         connectionTimeoutMillis: 15000,
         idleTimeoutMillis: 30000,
         max: 5,

@@ -44,7 +44,7 @@ export function createApp() {
   app.use(express.text({ type: ["text/plain", "text/csv"], limit: "2mb" }));
   app.use(requestLogger);
 
-  app.get("/api/health", (_req, res) => {
+  const healthHandler = (_req: express.Request, res: express.Response) => {
     res.json({
       status: "ok",
       service: "vs-garments-hrms-backend",
@@ -52,7 +52,10 @@ export function createApp() {
       mongoBackend: mongo.getBackendType(),
       timestamp: new Date().toISOString(),
     });
-  });
+  };
+
+  app.get("/health", healthHandler);
+  app.get("/api/health", healthHandler);
 
   app.use("/api/auth", authRouter);
   app.use("/api/ai", aiRouter);

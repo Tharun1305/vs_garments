@@ -19,7 +19,6 @@
     "jsonwebtoken": "^9.0.2",
     "mongodb": "^7.10.0",
     "pg": "^8.13.1",
-    "vs-garments-hrms": "file:..",
     "zod": "^3.24.1"
   },
   "devDependencies": {

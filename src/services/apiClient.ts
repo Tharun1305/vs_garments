@@ -5,10 +5,22 @@
  * Node.js + Express backend. LocalStorage is used only as an offline cache.
  */
 
+function resolveApiBaseUrl(): string {
+  const configured = (import.meta.env.VITE_API_BASE_URL || "").trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  if (import.meta.env.PROD) {
+    throw new Error(
+      "VITE_API_BASE_URL is not configured for production. Set it in your hosting environment."
+    );
+  }
+  return "http://localhost:5000/api";
+}
+
 export const API_CONFIG = {
-  baseUrl: import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api",
-  esslGatewayUrl:
-    import.meta.env.VITE_ESSL_SDK_URL || "http://localhost:5000/api/biometric",
+  get baseUrl(): string {
+    return resolveApiBaseUrl();
+  },
+  esslGatewayUrl: import.meta.env.VITE_ESSL_SDK_URL || "",
   useDemoMode: false,
 };
 
