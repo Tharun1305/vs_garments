@@ -21,18 +21,27 @@ class DatabaseManager {
     try {
       this.pool = new Pool({
         connectionString: env.databaseUrl,
-        connectionTimeoutMillis: 2500,
+        connectionTimeoutMillis: 15000,
         idleTimeoutMillis: 30000,
-        max: 10,
+        max: 5,
       });
 
       await this.pool.query("SELECT 1");
-      const schemaPath = path.resolve(__dirname, "../db/schema.sql");
+      const distSchemaPath = path.resolve(__dirname, "../db/schema.sql");
+      const srcSchemaPath = path.resolve(__dirname, "../../src/db/schema.sql");
+      const schemaPath = fs.existsSync(distSchemaPath) ? distSchemaPath : srcSchemaPath;
       const schemaSql = fs.readFileSync(schemaPath, "utf-8");
-      await this.pool.query(schemaSql);
+      await this.pool.query("BEGIN");
+      try {
+        await this.pool.query(schemaSql);
+        await this.pool.query("COMMIT");
+      } catch (schemaErr) {
+        await this.pool.query("ROLLBACK").catch(() => undefined);
+        throw schemaErr;
+      }
 
       this.pgReady = true;
-      console.log("[DB] PostgreSQL connected and AI schema ready.");
+      console.log("[DB] PostgreSQL connected and HRMS schema ready.");
     } catch (err) {
       this.pgReady = false;
       if (this.pool) {

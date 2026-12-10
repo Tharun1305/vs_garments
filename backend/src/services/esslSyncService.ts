@@ -61,12 +61,14 @@ export function parseEsslRawText(rawText: string): RawPunchInput[] {
   return punches;
 }
 
+export type StoreBackendType = "postgresql" | "mongodb" | "local-file-fallback";
+
 export async function processAndStoreEsslPunches(
   punches: RawPunchInput[],
   deviceId = "ESSL-VSG-01"
 ): Promise<{
   processed: DailyEmployeeWageRow[];
-  backend: "mongodb" | "local-file-fallback";
+  backend: StoreBackendType;
 }> {
   const calculated = calculateDailyWagesFromPunches(punches);
   const backend = await biometricRepo.savePunchesAndWages(
@@ -80,12 +82,12 @@ export async function processAndStoreEsslPunches(
 export async function syncStateToStore(
   attendanceRecords: StoredAttendanceRecord[],
   weeklyReports: StoredWeeklyReport[]
-): Promise<{ backend: "mongodb" | "local-file-fallback" }> {
+): Promise<{ backend: StoreBackendType }> {
   return biometricRepo.upsertState(attendanceRecords, weeklyReports);
 }
 
 export async function getWeeklyReportsFromStore(): Promise<{
-  backend: "mongodb" | "local-file-fallback";
+  backend: StoreBackendType;
   reports: StoredWeeklyReport[];
 }> {
   return biometricRepo.getWeeklyReports();
@@ -100,7 +102,7 @@ export async function verifyAndRecalculateAttendance(input: {
   approvedWage?: number;
   notes?: string;
 }): Promise<{
-  backend: "mongodb" | "local-file-fallback";
+  backend: StoreBackendType;
   record: StoredAttendanceRecord;
 }> {
   const status = input.status || "Present";
@@ -137,7 +139,7 @@ export async function verifyAndRecalculateAttendance(input: {
 }
 
 export async function getBiometricStoreStatus(): Promise<{
-  backend: "mongodb" | "local-file-fallback";
+  backend: StoreBackendType;
   attendanceCount: number;
   weeklyReportsCount: number;
 }> {

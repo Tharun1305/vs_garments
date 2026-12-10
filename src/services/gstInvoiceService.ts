@@ -3,6 +3,7 @@ import {
   INITIAL_INVOICE_ITEMS,
   INITIAL_INVOICE_PARTIES,
 } from "@/data/gstInvoices";
+import { apiRequest, syncMutation } from "@/services/apiClient";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
 import type {
   GstInvoice,
@@ -224,6 +225,10 @@ export const gstInvoiceService = {
       const next = [...all];
       next[existingIdx] = updated;
       storageService.set(STORAGE_KEYS.GST_INVOICES, next);
+      syncMutation("/billing/invoices", {
+        method: "POST",
+        body: JSON.stringify(updated),
+      });
       return updated;
     }
 
@@ -234,6 +239,10 @@ export const gstInvoiceService = {
       updatedAt: nowIso,
     };
     storageService.set(STORAGE_KEYS.GST_INVOICES, [created, ...all]);
+    syncMutation("/billing/invoices", {
+      method: "POST",
+      body: JSON.stringify(created),
+    });
     return created;
   },
 
@@ -252,6 +261,10 @@ export const gstInvoiceService = {
     });
     if (updated) {
       storageService.set(STORAGE_KEYS.GST_INVOICES, next);
+      syncMutation("/billing/invoices", {
+        method: "POST",
+        body: JSON.stringify(updated),
+      });
     }
     return updated;
   },
@@ -265,6 +278,40 @@ export const gstInvoiceService = {
       STORAGE_KEYS.GST_INVOICES,
       all.filter((inv) => inv.id !== id)
     );
+    syncMutation(`/billing/invoices/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async recordPaymentAsync(input: {
+    invoiceId: string;
+    paymentDate: string;
+    amount: number;
+    paymentMode?: string;
+    referenceNo?: string;
+    notes?: string;
+  }): Promise<{ id: string; invoiceId: string; paidTotal: number; status: InvoicePaymentStatus }> {
+    const res = await apiRequest<{
+      id: string;
+      invoiceId: string;
+      paidTotal: number;
+      status: InvoicePaymentStatus;
+    }>("/billing/payments", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+
+    const all = storageService.get<GstInvoice[]>(
+      STORAGE_KEYS.GST_INVOICES,
+      () => INITIAL_GST_INVOICES
+    );
+    const next = all.map((inv) =>
+      inv.id === input.invoiceId
+        ? { ...inv, status: res.status, updatedAt: new Date().toISOString() }
+        : inv
+    );
+    storageService.set(STORAGE_KEYS.GST_INVOICES, next);
+    return res;
   },
 
   getParties(): InvoiceParty[] {
@@ -284,6 +331,10 @@ export const gstInvoiceService = {
         STORAGE_KEYS.GST_PARTIES,
         all.map((p) => (p.id === payload.id ? updated : p))
       );
+      syncMutation("/billing/parties", {
+        method: "POST",
+        body: JSON.stringify(updated),
+      });
       return updated;
     }
     const created: InvoiceParty = {
@@ -291,6 +342,10 @@ export const gstInvoiceService = {
       id: `PARTY-${Date.now().toString().slice(-5)}`,
     };
     storageService.set(STORAGE_KEYS.GST_PARTIES, [...all, created]);
+    syncMutation("/billing/parties", {
+      method: "POST",
+      body: JSON.stringify(created),
+    });
     return created;
   },
 
@@ -300,6 +355,9 @@ export const gstInvoiceService = {
       STORAGE_KEYS.GST_PARTIES,
       all.filter((p) => p.id !== id)
     );
+    syncMutation(`/billing/parties/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
   },
 
   getItems(): InvoiceCatalogItem[] {
@@ -319,6 +377,10 @@ export const gstInvoiceService = {
         STORAGE_KEYS.GST_ITEMS,
         all.map((it) => (it.id === payload.id ? updated : it))
       );
+      syncMutation("/billing/items", {
+        method: "POST",
+        body: JSON.stringify(updated),
+      });
       return updated;
     }
     const created: InvoiceCatalogItem = {
@@ -326,6 +388,10 @@ export const gstInvoiceService = {
       id: `ITEM-${Date.now().toString().slice(-5)}`,
     };
     storageService.set(STORAGE_KEYS.GST_ITEMS, [...all, created]);
+    syncMutation("/billing/items", {
+      method: "POST",
+      body: JSON.stringify(created),
+    });
     return created;
   },
 
@@ -335,6 +401,9 @@ export const gstInvoiceService = {
       STORAGE_KEYS.GST_ITEMS,
       all.filter((it) => it.id !== id)
     );
+    syncMutation(`/billing/items/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
   },
 
   reset(): void {

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import {
   Building2,
   Clock,
+  Download,
   IndianRupee,
   Plus,
   RotateCcw,
@@ -11,6 +12,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { downloadLocalStorageBackup } from "@/utils/localStorageBackup";
 import { BrandLogo } from "@/components/common/BrandLogo";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -769,14 +771,33 @@ export const SettingsPage: React.FC = () => {
               <p className="text-sm text-muted-foreground max-w-2xl">
                 {t.settings.application.demoManagementDesc}
               </p>
-              <Button
-                variant="destructive"
-                className="w-full sm:w-auto"
-                onClick={() => setResetConfirmOpen(true)}
-              >
-                <RotateCcw className="h-4 w-4" />
-                {t.settings.application.resetDemoData}
-              </Button>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  variant="outline"
+                  className="w-full sm:w-auto"
+                  onClick={() => {
+                    const backup = downloadLocalStorageBackup();
+                    showToast(
+                      t.settings.toast.backupExported.replace(
+                        "{count}",
+                        String(backup.meta.totalKeysPresent)
+                      ),
+                      "success"
+                    );
+                  }}
+                >
+                  <Download className="h-4 w-4" />
+                  {t.settings.application.exportBackup}
+                </Button>
+                <Button
+                  variant="destructive"
+                  className="w-full sm:w-auto"
+                  onClick={() => setResetConfirmOpen(true)}
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  {t.settings.application.resetDemoData}
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>

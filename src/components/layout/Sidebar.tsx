@@ -3,7 +3,9 @@ import { NavLink } from "react-router-dom";
 import {
   BarChart3,
   CalendarCheck2,
+  CalendarOff,
   Fingerprint,
+  IndianRupee,
   LayoutDashboard,
   LogOut,
   Receipt,
@@ -69,6 +71,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         { to: "/", label: t.nav.overview, icon: LayoutDashboard, end: true },
         { to: "/employees", label: t.nav.employees, icon: Users },
         { to: "/attendance", label: t.nav.attendance, icon: CalendarCheck2 },
+        { to: "/payroll", label: t.nav.payroll, icon: IndianRupee },
+        { to: "/leaves", label: t.nav.leaves, icon: CalendarOff },
       ],
     },
     {

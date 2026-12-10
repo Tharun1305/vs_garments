@@ -1,4 +1,5 @@
 import { INITIAL_EMPLOYEES } from "@/data/employees";
+import { syncMutation } from "@/services/apiClient";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
 import type { Employee } from "@/types";
 
@@ -83,6 +84,10 @@ export const employeeService = {
     };
     const next = [created, ...all];
     storageService.set(STORAGE_KEYS.EMPLOYEES, next);
+    syncMutation("/employees", {
+      method: "POST",
+      body: JSON.stringify(created),
+    });
     return created;
   },
 
@@ -100,6 +105,10 @@ export const employeeService = {
       throw new Error("EMPLOYEE_NOT_FOUND");
     }
     storageService.set(STORAGE_KEYS.EMPLOYEES, next);
+    syncMutation(`/employees/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(updatedEmployee),
+    });
     return updatedEmployee;
   },
 
@@ -107,6 +116,9 @@ export const employeeService = {
     const all = this.getAll();
     const next = all.filter((emp) => emp.id !== id);
     storageService.set(STORAGE_KEYS.EMPLOYEES, next);
+    syncMutation(`/employees/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
   },
 
   reset(): Employee[] {

@@ -1,4 +1,5 @@
 import { API_CONFIG } from "@/services/apiClient";
+import { syncMutation } from "@/services/apiClient";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
@@ -195,6 +196,12 @@ export const weeklySalaryService = {
     );
 
     storageService.set(STORAGE_KEYS.WEEKLY_REPORTS, allWeeks);
+    if (allWeeks[0]) {
+      syncMutation("/attendance/weekly-reports", {
+        method: "POST",
+        body: JSON.stringify(allWeeks[0]),
+      });
+    }
 
     const currentWeek =
       allWeeks.find((w) => w.weekStart === currentWeekStart) || allWeeks[0];

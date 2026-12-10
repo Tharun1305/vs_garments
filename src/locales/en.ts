@@ -680,6 +680,7 @@ export const en = {
       adminPhone: "Phone",
       demoManagementTitle: "Reset Demo Data",
       demoManagementDesc: "Restore sample data (65 staff).",
+      exportBackup: "Export Backup (JSON)",
       resetDemoData: "Reset Data",
       resetConfirmTitle: "Reset Demo Data?",
       resetConfirmDesc: "Replace changes with sample data?",
@@ -688,6 +689,7 @@ export const en = {
     toast: {
       saved: "Saved successfully",
       resetDone: "Demo data restored",
+      backupExported: "LocalStorage backup downloaded ({count} keys)",
     },
   },
   weekdays: {

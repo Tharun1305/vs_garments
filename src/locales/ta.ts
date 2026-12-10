@@ -691,6 +691,7 @@ export const ta: DeepStringify<TranslationDict> = {
       adminPhone: "போன்",
       demoManagementTitle: "தரவை மீட்டமை",
       demoManagementDesc: "ஆரம்ப 65 பணியாளர் தரவை மீட்டமைக்கும்.",
+      exportBackup: "காப்புப் பிரதி (JSON)",
       resetDemoData: "தரவை மீட்டமை",
       resetConfirmTitle: "தரவை மீட்டமைக்கவா?",
       resetConfirmDesc: "மாற்றங்கள் அனைத்தும் ஆரம்பத் தரவாக மாறும்.",
@@ -699,6 +700,7 @@ export const ta: DeepStringify<TranslationDict> = {
     toast: {
       saved: "சேமிக்கப்பட்டது",
       resetDone: "ஆரம்ப தரவு மீட்டமைக்கப்பட்டது",
+      backupExported: "உலாவி காப்புப் பிரதி பதிவிறக்கப்பட்டது ({count} விசைகள்)",
     },
   },
   weekdays: {

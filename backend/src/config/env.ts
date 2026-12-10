@@ -57,6 +57,23 @@ export const env = {
   },
 };
 
+if (env.nodeEnv === "production") {
+  if (
+    !process.env.JWT_SECRET ||
+    env.jwtSecret === "dev-only-jwt-secret-change-in-prod" ||
+    env.jwtSecret.length < 16
+  ) {
+    throw new Error(
+      "FATAL: Production requires a strong JWT_SECRET (at least 16 characters, not the dev default)."
+    );
+  }
+  if (!process.env.ADMIN_PASSWORD || env.adminPassword === "admin123") {
+    throw new Error(
+      "FATAL: Production requires a strong ADMIN_PASSWORD (must not be the dev default)."
+    );
+  }
+}
+
 export function isKeyConfigured(key: string): boolean {
   if (!key) return false;
   if (key.includes("your_") && key.includes("_here")) return false;

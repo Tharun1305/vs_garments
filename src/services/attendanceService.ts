@@ -3,6 +3,7 @@ import {
   generateInitialAttendance,
   getInitialHolidays,
 } from "@/data/attendance";
+import { syncMutation } from "@/services/apiClient";
 import { employeeService } from "@/services/employeeService";
 import { settingsService } from "@/services/settingsService";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
@@ -219,6 +220,10 @@ export const attendanceService = {
     const next = [record, ...filtered];
 
     storageService.set(STORAGE_KEYS.ATTENDANCE, next);
+    syncMutation("/attendance", {
+      method: "POST",
+      body: JSON.stringify(record),
+    });
     return record;
   },
 
@@ -301,6 +306,10 @@ export const attendanceService = {
         STORAGE_KEYS.ATTENDANCE,
         deduplicateByEmployeeDate([...added, ...all])
       );
+      syncMutation("/attendance/bulk", {
+        method: "POST",
+        body: JSON.stringify({ records: added }),
+      });
     }
     return added.length;
   },

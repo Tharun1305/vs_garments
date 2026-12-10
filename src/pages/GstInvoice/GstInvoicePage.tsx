@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import {
   Building2,
   ClipboardList,
+  CreditCard,
   Download,
   FilePlus2,
   Package,
@@ -23,6 +24,7 @@ import { InvoicePrintModal } from "@/components/gst/InvoicePrintModal";
 import { InvoicePrintSheet } from "@/components/gst/InvoicePrintSheet";
 import { ItemCatalogModal } from "@/components/gst/ItemCatalogModal";
 import { PartyModal } from "@/components/gst/PartyModal";
+import { PaymentModal } from "@/components/gst/PaymentModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -185,6 +187,7 @@ export const GstInvoicePage: React.FC = () => {
   // Modals
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [printTarget, setPrintTarget] = useState<GstInvoice | null>(null);
+  const [paymentTarget, setPaymentTarget] = useState<GstInvoice | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<GstInvoice | null>(null);
   const [partyModalOpen, setPartyModalOpen] = useState(false);
   const [editingParty, setEditingParty] = useState<InvoiceParty | null>(null);
@@ -1765,6 +1768,14 @@ export const GstInvoicePage: React.FC = () => {
                             <Button
                               size="sm"
                               variant="outline"
+                              onClick={() => setPaymentTarget(inv)}
+                              title="Record Payment"
+                            >
+                              <CreditCard className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
                               onClick={() => {
                                 setPrintTarget(inv);
                                 setPrintModalOpen(true);
@@ -1997,6 +2008,15 @@ export const GstInvoicePage: React.FC = () => {
         </Tabs>
 
         {/* Modals */}
+        <PaymentModal
+          open={Boolean(paymentTarget)}
+          onOpenChange={(open) => {
+            if (!open) setPaymentTarget(null);
+          }}
+          invoice={paymentTarget}
+          onRecorded={() => setRefreshTick((v) => v + 1)}
+        />
+
         <InvoicePrintModal
           open={printModalOpen}
           onOpenChange={setPrintModalOpen}

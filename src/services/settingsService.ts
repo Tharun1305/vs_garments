@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS } from "@/data/settings";
+import { syncMutation } from "@/services/apiClient";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
 import type { AppSettings } from "@/types";
 
@@ -28,6 +29,10 @@ export const settingsService = {
 
   save(nextSettings: AppSettings): AppSettings {
     storageService.set(STORAGE_KEYS.SETTINGS, nextSettings);
+    syncMutation("/settings", {
+      method: "PUT",
+      body: JSON.stringify({ settings: nextSettings }),
+    });
     return nextSettings;
   },
 

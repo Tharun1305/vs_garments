@@ -3,7 +3,7 @@ import {
   INITIAL_BIOMETRIC_DEVICES,
   generateInitialPunchLogs,
 } from "@/data/devices";
-import { API_CONFIG } from "@/services/apiClient";
+import { API_CONFIG, syncMutation } from "@/services/apiClient";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
@@ -176,6 +176,10 @@ export const biometricService = {
       totalPunchRecords: 0,
     };
     storageService.set(STORAGE_KEYS.DEVICES, [created]);
+    syncMutation("/devices", {
+      method: "POST",
+      body: JSON.stringify(created),
+    });
     return created;
   },
 
@@ -199,6 +203,10 @@ export const biometricService = {
     });
     if (!updated) throw new Error("DEVICE_NOT_FOUND");
     storageService.set(STORAGE_KEYS.DEVICES, next);
+    syncMutation("/devices", {
+      method: "POST",
+      body: JSON.stringify(updated),
+    });
     return updated;
   },
 
@@ -208,6 +216,9 @@ export const biometricService = {
       STORAGE_KEYS.DEVICES,
       all.filter((d) => d.id !== id)
     );
+    syncMutation(`/devices/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
   },
 
   /**
