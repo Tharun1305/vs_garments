@@ -24,8 +24,6 @@ const SHORTHAND_PATHS: Record<string, string> = {
   attendance: "nav.attendance",
   biometric: "nav.biometric",
   gstInvoice: "nav.gstInvoice",
-  payroll: "nav.payroll",
-  leave: "nav.leave",
   reports: "nav.reports",
   settings: "nav.settings",
   aiSettings: "nav.aiSettings",

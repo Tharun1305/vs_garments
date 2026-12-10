@@ -243,7 +243,16 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
           )}
         </div>
 
-        {/* Language Segmented Toggle: [ English | தமிழ் ] */}
+        {/* Mobile Compact Date & Present Pill (left on mobile) */}
+        <Link
+          to="/attendance"
+          title={`${formatDateDDMMYYYY(today)} • ${presentTodayCount} ${t.dashboard.todayBannerSuffix}`}
+          className="inline-flex sm:hidden min-w-0 max-w-full h-7 items-center gap-1 rounded-lg border border-border bg-muted px-2 text-[11px] font-medium text-foreground"
+        >
+          {datePresentPillContent(true)}
+        </Link>
+
+        {/* Language Segmented Toggle: [ English | தமிழ் ] (right on mobile) */}
         <div
           className="inline-flex h-7 sm:h-9 shrink-0 items-center rounded-lg border border-border bg-muted p-0.5"
           role="group"
@@ -274,15 +283,6 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
             {language === "en" ? "Tamil" : "தமிழ்"}
           </button>
         </div>
-
-        {/* Mobile Compact Date & Present Pill */}
-        <Link
-          to="/attendance"
-          title={`${formatDateDDMMYYYY(today)} • ${presentTodayCount} ${t.dashboard.todayBannerSuffix}`}
-          className="inline-flex sm:hidden min-w-0 max-w-full h-7 items-center gap-1 rounded-lg border border-border bg-muted px-2 text-[11px] font-medium text-foreground"
-        >
-          {datePresentPillContent(true)}
-        </Link>
       </div>
 
       {/* Right Actions: Mobile Search Toggle + Theme + Notifications + Tablet/Desktop Date Pill + Profile */}

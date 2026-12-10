@@ -7,8 +7,6 @@ export const STORAGE_KEYS = {
   DEVICES: "vsg_hrms_devices_v2",
   ROUTER_IP: "vsg_hrms_router_ip_v1",
   PUNCH_LOGS: "vsg_hrms_punch_logs_v2",
-  PAYROLL_RUNS: "vsg_hrms_payroll_runs_v1",
-  LEAVES: "vsg_hrms_leaves_v1",
   SETTINGS: "vsg_hrms_settings_v1",
   GST_INVOICES: "vsg_hrms_gst_invoices_v1",
   GST_PARTIES: "vsg_hrms_gst_parties_v1",

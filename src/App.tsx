@@ -48,16 +48,6 @@ const GstInvoicePage = lazy(() =>
     default: m.GstInvoicePage,
   }))
 );
-const LeaveManagementPage = lazy(() =>
-  import("@/pages/Leaves/LeaveManagementPage").then((m) => ({
-    default: m.LeaveManagementPage,
-  }))
-);
-const PayrollPage = lazy(() =>
-  import("@/pages/Payroll/PayrollPage").then((m) => ({
-    default: m.PayrollPage,
-  }))
-);
 const ReportsPage = lazy(() =>
   import("@/pages/Reports/ReportsPage").then((m) => ({
     default: m.ReportsPage,
@@ -165,8 +155,6 @@ const AppRoutes: React.FC = () => {
           <Route path="employees/:id" element={<EmployeeProfilePage />} />
           <Route path="attendance" element={<AttendancePage />} />
           <Route path="biometric" element={<BiometricPage />} />
-          <Route path="payroll" element={<PayrollPage />} />
-          <Route path="leaves" element={<LeaveManagementPage />} />
           <Route path="gst-invoice" element={<GstInvoicePage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="settings" element={<SettingsPage />} />

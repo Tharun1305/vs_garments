@@ -6,8 +6,6 @@ export interface BootstrapResponse {
   attendance: unknown[];
   holidays: unknown[];
   weeklyReports: unknown[];
-  leaves: unknown[];
-  payrollRuns: unknown[];
   parties: unknown[];
   catalogItems: unknown[];
   invoices: unknown[];
@@ -62,8 +60,6 @@ export const hrmsHydrationService = {
       storageService.set(STORAGE_KEYS.ATTENDANCE, data.attendance || []);
       storageService.set(STORAGE_KEYS.HOLIDAYS, data.holidays || []);
       storageService.set(STORAGE_KEYS.WEEKLY_REPORTS, data.weeklyReports || []);
-      storageService.set(STORAGE_KEYS.LEAVES, data.leaves || []);
-      storageService.set(STORAGE_KEYS.PAYROLL_RUNS, data.payrollRuns || []);
       storageService.set(STORAGE_KEYS.GST_PARTIES, data.parties || []);
       storageService.set(STORAGE_KEYS.GST_ITEMS, data.catalogItems || []);
       storageService.set(STORAGE_KEYS.GST_INVOICES, data.invoices || []);

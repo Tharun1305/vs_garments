@@ -7,7 +7,6 @@ import type {
   AttendanceStatus,
   BiometricDeviceStatus,
   EmployeeStatus,
-  LeaveStatus,
 } from "@/types";
 
 export const AttendanceStatusBadge: React.FC<{ status: AttendanceStatus }> = ({
@@ -77,18 +76,5 @@ export const DeviceStatusBadge: React.FC<{ status: BiometricDeviceStatus }> = ({
   return (
     <Badge variant={variantMap[status]}>{t.biometric.statuses[status]}</Badge>
   );
-};
-
-export const LeaveStatusBadge: React.FC<{ status: LeaveStatus }> = ({
-  status,
-}) => {
-  const { t } = useLanguage();
-  const variantMap: Record<LeaveStatus, "warning" | "success" | "destructive"> =
-    {
-      Pending: "warning",
-      Approved: "success",
-      Rejected: "destructive",
-    };
-  return <Badge variant={variantMap[status]}>{t.leave.statuses[status]}</Badge>;
 };
 
