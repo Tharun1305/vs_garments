@@ -25,7 +25,7 @@ export const InvoicePrintSheet: React.FC<InvoicePrintSheetProps> = ({
       className={`bg-white text-black border border-slate-300 p-5 sm:p-7 text-xs leading-relaxed ${className}`}
     >
       {/* Top Company Header */}
-      <div className="border-b-2 border-slate-800 pb-3 mb-3 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+      <div className="border-b-2 border-slate-800 pb-3 mb-3 flex flex-col sm:flex-row print:flex-row sm:items-start print:items-start sm:justify-between print:justify-between gap-3">
         <div>
           <h2 className="text-lg sm:text-xl font-bold tracking-wide uppercase">
             {settings.company.name}
@@ -44,8 +44,8 @@ export const InvoicePrintSheet: React.FC<InvoicePrintSheetProps> = ({
       </div>
 
       {/* Party & Invoice Meta Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 border border-slate-300 mb-3">
-        <div className="border-b sm:border-b-0 sm:border-r border-slate-300 p-3 space-y-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 border border-slate-300 mb-3">
+        <div className="border-b sm:border-b-0 print:border-b-0 sm:border-r print:border-r border-slate-300 p-3 space-y-2">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
               Billed To (Party)

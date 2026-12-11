@@ -16,6 +16,28 @@ export const DEFAULT_SHIFT_WAGE_RULES: ShiftWageRules = {
   shift2Pay: 130,
 };
 
+/**
+ * Employees with a single fixed shift (09:00 AM to 08:30 PM) and no second shift.
+ */
+export const SINGLE_SHIFT_FIXED_DAILY_WAGE: Record<string, number> = {
+  VSG054: 1050, // Shankar Mama
+  VSG055: 1050, // Navanithan
+  VSG056: 1050, // Suthir
+  VSG057: 950,  // Chottan
+  VSG058: 1000, // Kamalesh
+  VSG059: 950,  // Abthesh
+  VSG060: 950,  // Alam Bhai
+  VSG061: 1000, // Sarmesh
+  VSG062: 1000, // Groutham
+  VSG063: 1000, // Raj
+};
+
+export function getSingleShiftFixedWage(employeeId?: string): number | null {
+  if (!employeeId) return null;
+  const val = SINGLE_SHIFT_FIXED_DAILY_WAGE[employeeId.trim().toUpperCase()];
+  return typeof val === "number" ? val : null;
+}
+
 export interface ShiftWageResult {
   shift1Completed: boolean;
   shift2Completed: boolean;
@@ -67,6 +89,7 @@ export function calculateShiftWage(
   status: AttendanceStatus = "Present",
   rules: ShiftWageRules = DEFAULT_SHIFT_WAGE_RULES,
   options?: {
+    employeeId?: string;
     verificationStatus?: VerificationStatus;
     approvedWage?: number;
   }
@@ -130,6 +153,54 @@ export function calculateShiftWage(
   const s1MaxIn = parseTimeToMinutes(rules.shift1MaxCheckIn) ?? 9 * 60;
   const s1MinOut = parseTimeToMinutes(rules.shift1MinCheckOut) ?? 17 * 60 + 30;
   const s2MinOut = parseTimeToMinutes(rules.shift2MinCheckOut) ?? 20 * 60 + 30;
+
+  // Single-shift fixed-wage rule (09:00 AM to 08:30 PM only, no two shifts) for VSG054-VSG063
+  const singleShiftWage = getSingleShiftFixedWage(options?.employeeId);
+  if (singleShiftWage !== null) {
+    if (inMins <= s1MaxIn && outMins >= s2MinOut) {
+      return {
+        shift1Completed: true,
+        shift2Completed: false,
+        shift1Pay: singleShiftWage,
+        shift2Pay: 0,
+        dailyWage: singleShiftWage,
+        shiftBreakdown: "Shift 1",
+        missingPunch: false,
+        pendingVerification: false,
+        verificationStatus: "Verified",
+      };
+    }
+
+    if (
+      options?.verificationStatus === "Verified" &&
+      options.approvedWage !== undefined
+    ) {
+      const approved = Math.max(0, Number(options.approvedWage) || 0);
+      return {
+        shift1Completed: approved > 0,
+        shift2Completed: false,
+        shift1Pay: approved,
+        shift2Pay: 0,
+        dailyWage: approved,
+        shiftBreakdown: approved > 0 ? "Shift 1" : "None",
+        missingPunch: false,
+        pendingVerification: false,
+        verificationStatus: "Verified",
+      };
+    }
+
+    return {
+      shift1Completed: false,
+      shift2Completed: false,
+      shift1Pay: 0,
+      shift2Pay: 0,
+      dailyWage: 0,
+      shiftBreakdown: "Pending Verification",
+      missingPunch: false,
+      pendingVerification: true,
+      verificationStatus: "Pending",
+    };
+  }
 
   const fullDayPay = rules.shift1Pay + rules.shift2Pay;
 
@@ -211,6 +282,7 @@ export function enrichAttendanceRecord(
     record.status,
     rules,
     {
+      employeeId: record.employeeId,
       verificationStatus: record.verificationStatus,
       approvedWage: record.approvedWage,
     }

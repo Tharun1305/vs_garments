@@ -2072,22 +2072,60 @@ export const GstInvoicePage: React.FC = () => {
       </div>
 
       {/* Dedicated A4 Print Output (visible only when window.print() is triggered) */}
-      {printTarget && (
-        <div className="hidden print-only">
-          <InvoicePrintSheet
-            invoice={printTarget}
-            party={parties.find(
-              (p) =>
-                p.id === printTarget.partyId || p.name === printTarget.partyName
-            )}
-            deliveryParty={parties.find(
-              (p) =>
-                p.id === printTarget.deliveryToId ||
-                p.name === printTarget.deliveryToName
-            )}
-          />
-        </div>
-      )}
+      <div className="hidden print-only">
+        {(() => {
+          const fallbackDraft: GstInvoice = {
+            id: editingId || "DRAFT",
+            invoiceKind,
+            invoiceNo,
+            invoiceDate,
+            invoiceTime,
+            partyId,
+            partyName,
+            deliveryToId,
+            deliveryToName,
+            orderNo,
+            noOfCarton,
+            headerHsnCode,
+            vehicleNo,
+            ewayNo,
+            transportName,
+            groupName,
+            items: computed.items,
+            taxes: computed.taxes,
+            totalQty: computed.totalQty,
+            totalRolls,
+            totalAmount: computed.totalAmount,
+            gstAmount: computed.gstAmount,
+            otherChargesSign,
+            otherCharges,
+            tcsPercent,
+            tcsAmount: computed.tcsAmount,
+            roundOff: computed.roundOff,
+            netAmount: computed.netAmount,
+            notes,
+            status,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          const activePrintInvoice = printTarget || fallbackDraft;
+          return (
+            <InvoicePrintSheet
+              invoice={activePrintInvoice}
+              party={parties.find(
+                (p) =>
+                  p.id === activePrintInvoice.partyId ||
+                  p.name === activePrintInvoice.partyName
+              )}
+              deliveryParty={parties.find(
+                (p) =>
+                  p.id === activePrintInvoice.deliveryToId ||
+                  p.name === activePrintInvoice.deliveryToName
+              )}
+            />
+          );
+        })()}
+      </div>
     </>
   );
 };

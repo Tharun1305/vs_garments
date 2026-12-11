@@ -15,6 +15,10 @@ import {
   requireRole,
   type AuthenticatedRequest,
 } from "../middleware/auth.js";
+import {
+  calculateShiftWage,
+  getSingleShiftFixedWage,
+} from "../services/wageCalculator.js";
 
 export const hrmsRouter = Router();
 
@@ -289,6 +293,21 @@ const attendanceSchema = z.object({
   correctedByAdmin: z.boolean().default(false),
 });
 
+function enforceBackendAttendanceWage(item: z.infer<typeof attendanceSchema>) {
+  if (getSingleShiftFixedWage(item.employeeId) === null) {
+    return item;
+  }
+  const wage = calculateShiftWage(item.checkIn, item.checkOut, item.status, undefined, {
+    employeeId: item.employeeId,
+    verificationStatus: item.verificationStatus,
+    approvedWage: item.approvedWage,
+  });
+  return {
+    ...item,
+    ...wage,
+  };
+}
+
 hrmsRouter.get("/attendance", async (req, res, next) => {
   try {
     const date = typeof req.query.date === "string" ? req.query.date : undefined;
@@ -307,7 +326,7 @@ hrmsRouter.post("/attendance", async (req: AuthenticatedRequest, res, next) => {
       res.status(400).json({ error: "Invalid attendance payload", details: parsed.error.flatten() });
       return;
     }
-    const saved = await attendanceRepo.upsert(parsed.data);
+    const saved = await attendanceRepo.upsert(enforceBackendAttendanceWage(parsed.data));
     await logAudit({
       actor: req.user?.username,
       action: "UPSERT",
@@ -330,7 +349,7 @@ hrmsRouter.post("/attendance/bulk", async (req: AuthenticatedRequest, res, next)
     }
     const results = [];
     for (const item of list.data) {
-      results.push(await attendanceRepo.upsert(item));
+      results.push(await attendanceRepo.upsert(enforceBackendAttendanceWage(item)));
     }
     await logAudit({
       actor: req.user?.username,

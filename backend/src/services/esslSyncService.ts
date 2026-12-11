@@ -112,6 +112,7 @@ export async function verifyAndRecalculateAttendance(input: {
     status,
     undefined,
     {
+      employeeId: input.employeeId,
       verificationStatus: "Verified",
       approvedWage: input.approvedWage,
     }

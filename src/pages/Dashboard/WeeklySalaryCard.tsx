@@ -1,5 +1,4 @@
-import React from "react";
-import { Link } from "react-router-dom";
+import React, { useState } from "react";
 import { Download, History } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,7 +36,9 @@ export const WeeklySalaryCard: React.FC<WeeklySalaryCardProps> = ({
   onSearchChange,
   onDownloadCsv,
 }) => {
-  const { t, translateName } = useLanguage();
+  const { language, t, translateName } = useLanguage();
+  const [showAll, setShowAll] = useState(false);
+  const visibleRows = showAll ? filteredRows : filteredRows.slice(0, 12);
 
   return (
     <Card className="min-w-0 overflow-hidden">
@@ -120,7 +121,7 @@ export const WeeklySalaryCard: React.FC<WeeklySalaryCardProps> = ({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredRows.slice(0, 12).map((row) => (
+              {visibleRows.map((row) => (
                 <TableRow key={row.employeeId}>
                   <TableCell className="font-semibold text-primary whitespace-nowrap">
                     {row.employeeId}
@@ -165,14 +166,17 @@ export const WeeklySalaryCard: React.FC<WeeklySalaryCardProps> = ({
         {filteredRows.length > 12 && (
           <div className="px-4 py-2.5 text-xs text-muted-foreground flex items-center justify-between border-t border-border">
             <span>
-              {12} / {filteredRows.length}
+              {visibleRows.length} / {filteredRows.length}
             </span>
-            <Link
-              to="/reports"
-              className="font-semibold text-primary hover:underline"
+            <button
+              type="button"
+              onClick={() => setShowAll((prev) => !prev)}
+              className="font-semibold text-primary hover:underline cursor-pointer"
             >
-              {t.dashboard.viewAll} →
-            </Link>
+              {showAll
+                ? `${language === "ta" ? "சுருக்கு" : "Show Less"} ↑`
+                : `${t.dashboard.viewAll} →`}
+            </button>
           </div>
         )}
       </CardContent>

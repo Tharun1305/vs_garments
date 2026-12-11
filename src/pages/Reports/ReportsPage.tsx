@@ -6,6 +6,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Download, FileBarChart, Pencil, Printer, Search } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -63,15 +64,40 @@ type ReportType =
   | "lateArrivals"
   | "overtime";
 
+const VALID_REPORT_TYPES: ReportType[] = [
+  "dailyWages",
+  "weeklyWages",
+  "monthlyWages",
+  "dailyAttendance",
+  "monthlyAttendance",
+  "employeeAttendance",
+  "absentEmployees",
+  "lateArrivals",
+  "overtime",
+];
+
 export const ReportsPage: React.FC = () => {
   const { language, t, translateName } = useLanguage();
+  const [searchParams] = useSearchParams();
   const isDesktop = useMediaQuery("(min-width: 1280px)");
   const settings = useMemo(() => settingsService.get(), []);
 
   const today = getTodayISO();
   const now = new Date();
 
-  const [reportType, setReportType] = useState<ReportType>("dailyWages");
+  const initialTypeParam = searchParams.get("type") as ReportType | null;
+  const [reportType, setReportType] = useState<ReportType>(
+    initialTypeParam && VALID_REPORT_TYPES.includes(initialTypeParam)
+      ? initialTypeParam
+      : "dailyWages"
+  );
+
+  useEffect(() => {
+    const typeParam = searchParams.get("type") as ReportType | null;
+    if (typeParam && VALID_REPORT_TYPES.includes(typeParam)) {
+      setReportType(typeParam);
+    }
+  }, [searchParams]);
   const [dateFilter, setDateFilter] = useState(today);
   const [monthFilter, setMonthFilter] = useState(now.getMonth() + 1);
   const [yearFilter, setYearFilter] = useState(now.getFullYear());

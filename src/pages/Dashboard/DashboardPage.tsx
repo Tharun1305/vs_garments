@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
   TableBody,
@@ -83,6 +84,7 @@ export const DashboardPage: React.FC = () => {
   const [selectedWeekStart, setSelectedWeekStart] = useState<string>("");
   const [weeklySearch, setWeeklySearch] = useState<string>("");
   const [dailySalarySearch, setDailySalarySearch] = useState<string>("");
+  const [showAllDailySalary, setShowAllDailySalary] = useState(false);
 
   const today = getTodayISO();
 
@@ -418,93 +420,47 @@ export const DashboardPage: React.FC = () => {
         })}
       </div>
 
-      {/* Quick Actions (1-col full rows on <390px, 2-col on 390px+, 4-col on lg+) */}
-      <Card className="min-w-0 overflow-hidden">
-        <CardHeader className="pb-3 pt-4">
-          <CardTitle className="text-sm sm:text-base font-semibold">
-            {t.dashboard.quickActions}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="pb-4">
-          <div className="grid grid-cols-1 min-[390px]:grid-cols-2 gap-2.5 lg:grid-cols-4">
-            <Button
-              className="min-h-[40px] h-auto min-w-0 w-full flex-row justify-start min-[390px]:justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium"
-              onClick={() => setAddEmpOpen(true)}
-            >
-              <UserPlus className="h-4 w-4 shrink-0" />
-              <span className="break-words leading-snug">{t.dashboard.addEmployee}</span>
-            </Button>
-            <Button
-              variant="outline"
-              className="min-h-[40px] h-auto min-w-0 w-full flex-row justify-start min-[390px]:justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium"
-              onClick={() => {
-                setEditingAttendance(null);
-                setMarkAttOpen(true);
-              }}
-            >
-              <CalendarCheck2 className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="break-words leading-snug">{t.dashboard.markAttendance}</span>
-            </Button>
-            <Button
-              variant="outline"
-              className="min-h-[40px] h-auto min-w-0 w-full flex-row justify-start min-[390px]:justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium"
-              onClick={() => navigate("/biometric")}
-            >
-              <Fingerprint className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="break-words leading-snug">{t.dashboard.manageBiometric}</span>
-            </Button>
-            <Button
-              variant="outline"
-              className="min-h-[40px] h-auto min-w-0 w-full flex-row justify-start min-[390px]:justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium"
-              onClick={() => navigate("/reports")}
-            >
-              <BarChart3 className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="break-words leading-snug">{t.dashboard.viewReports}</span>
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      {/* Quick Actions — compact 1-row action bar */}
+      <div className="grid grid-cols-1 min-[390px]:grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <Button
+          className="min-h-[42px] h-auto min-w-0 w-full flex-row justify-start min-[390px]:justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium"
+          onClick={() => setAddEmpOpen(true)}
+        >
+          <UserPlus className="h-4 w-4 shrink-0" />
+          <span className="break-words leading-snug">{t.dashboard.addEmployee}</span>
+        </Button>
+        <Button
+          variant="outline"
+          className="min-h-[42px] h-auto min-w-0 w-full flex-row justify-start min-[390px]:justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium"
+          onClick={() => {
+            setEditingAttendance(null);
+            setMarkAttOpen(true);
+          }}
+        >
+          <CalendarCheck2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span className="break-words leading-snug">{t.dashboard.markAttendance}</span>
+        </Button>
+        <Button
+          variant="outline"
+          className="min-h-[42px] h-auto min-w-0 w-full flex-row justify-start min-[390px]:justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium"
+          onClick={() => navigate("/biometric")}
+        >
+          <Fingerprint className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span className="break-words leading-snug">{t.dashboard.manageBiometric}</span>
+        </Button>
+        <Button
+          variant="outline"
+          className="min-h-[42px] h-auto min-w-0 w-full flex-row justify-start min-[390px]:justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-medium"
+          onClick={() => navigate("/reports")}
+        >
+          <BarChart3 className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span className="break-words leading-snug">{t.dashboard.viewReports}</span>
+        </Button>
+      </div>
 
-      {/* Today's Two-Punch Wage Breakdown & Pending Verification / Missing Punch Alerts */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card className="min-w-0">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
-            <CardTitle className="flex items-center gap-2 text-base font-bold">
-              <IndianRupee className="h-4 w-4 text-[#3478F6]" />
-              <span>{t.dashboard.shiftWageSummary}</span>
-            </CardTitle>
-            <Badge variant="outline" className="text-[11px]">
-              {t.dashboard.wageModeBadge}
-            </Badge>
-          </CardHeader>
-          <CardContent className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-lg border border-border bg-muted/30 p-3 text-center">
-              <p className="text-xs font-medium text-muted-foreground">
-                {t.dashboard.shift1CountLabel}
-              </p>
-              <p className="mt-1 text-xl font-bold text-foreground tabular-nums">
-                {data.dayShiftCount}
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-muted/30 p-3 text-center">
-              <p className="text-xs font-medium text-muted-foreground">
-                {t.dashboard.bothShiftsCountLabel}
-              </p>
-              <p className="mt-1 text-xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {data.fullDayCount}
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-muted/30 p-3 text-center">
-              <p className="text-xs font-medium text-muted-foreground">
-                {t.dashboard.pendingVerificationLabel}
-              </p>
-              <p className="mt-1 text-xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                {data.pendingVerificationCount}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
+      {/* Pending Verification / Missing Punch Alerts (shown only when attention is needed) */}
+      {(data.missingPunchList.length > 0 ||
+        data.pendingVerificationList.length > 0) && (
         <AlertsVerificationCard
           missingPunchList={data.missingPunchList}
           pendingVerificationList={data.pendingVerificationList}
@@ -514,21 +470,59 @@ export const DashboardPage: React.FC = () => {
           }}
           onQuickVerifyWage={handleQuickVerifyWage}
         />
-      </div>
+      )}
 
-      {/* Weekly Salary Tracker (Monday to Sunday + Previous Week History + Downloadable Report) */}
-      <WeeklySalaryCard
-        allWeeks={data.weeklyData.allWeeks}
-        activeWeekReport={activeWeekReport}
-        filteredRows={filteredWeeklyRows}
-        weeklySearch={weeklySearch}
-        onSelectWeek={setSelectedWeekStart}
-        onSearchChange={setWeeklySearch}
-        onDownloadCsv={handleDownloadWeeklyReport}
-      />
+      {/* Salary Overview: Clean Tabbed View (Weekly Salary & Today's Salary) */}
+      <Tabs defaultValue="weekly" className="w-full">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <TabsList>
+            <TabsTrigger value="weekly" className="gap-1.5">
+              <History className="h-3.5 w-3.5" />
+              <span>{t.dashboard.weeklySalaryTitle}</span>
+            </TabsTrigger>
+            <TabsTrigger value="daily" className="gap-1.5">
+              <UserCheck className="h-3.5 w-3.5" />
+              <span>{t.dashboard.todayEmployeeSalaryTitle}</span>
+            </TabsTrigger>
+          </TabsList>
 
-      {/* Today's Employee Attendance & Daily Salary */}
-      <Card className="min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Badge variant="outline" className="gap-1 font-medium">
+              <IndianRupee className="h-3 w-3 text-[#3478F6]" />
+              {t.dashboard.shift1CountLabel}:{" "}
+              <strong className="text-foreground">{data.dayShiftCount}</strong>
+            </Badge>
+            <Badge variant="outline" className="gap-1 font-medium">
+              {t.dashboard.bothShiftsCountLabel}:{" "}
+              <strong className="text-emerald-600 dark:text-emerald-400">
+                {data.fullDayCount}
+              </strong>
+            </Badge>
+            {data.pendingVerificationCount > 0 && (
+              <Badge variant="outline" className="gap-1 font-medium">
+                {t.dashboard.pendingVerificationLabel}:{" "}
+                <strong className="text-amber-600 dark:text-amber-400">
+                  {data.pendingVerificationCount}
+                </strong>
+              </Badge>
+            )}
+          </div>
+        </div>
+
+        <TabsContent value="weekly" className="mt-3">
+          <WeeklySalaryCard
+            allWeeks={data.weeklyData.allWeeks}
+            activeWeekReport={activeWeekReport}
+            filteredRows={filteredWeeklyRows}
+            weeklySearch={weeklySearch}
+            onSelectWeek={setSelectedWeekStart}
+            onSearchChange={setWeeklySearch}
+            onDownloadCsv={handleDownloadWeeklyReport}
+          />
+        </TabsContent>
+
+        <TabsContent value="daily" className="mt-3">
+          <Card className="min-w-0 overflow-hidden">
         <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pb-3">
           <CardTitle className="flex items-center gap-2 text-base font-bold">
             <UserCheck className="h-4 w-4 text-muted-foreground" />
@@ -541,12 +535,17 @@ export const DashboardPage: React.FC = () => {
               placeholder={t.app.searchPlaceholder}
               className="h-8 w-44 text-xs"
             />
-            <Link
-              to="/attendance"
-              className="shrink-0 whitespace-nowrap text-xs font-semibold text-primary hover:underline"
-            >
-              {t.dashboard.viewAll}
-            </Link>
+            {filteredDailySalaryRows.length > 8 && (
+              <button
+                type="button"
+                onClick={() => setShowAllDailySalary((prev) => !prev)}
+                className="shrink-0 whitespace-nowrap text-xs font-semibold text-primary hover:underline cursor-pointer"
+              >
+                {showAllDailySalary
+                  ? `${language === "ta" ? "சுருக்கு" : "Show Less"} ↑`
+                  : `${t.dashboard.viewAll} →`}
+              </button>
+            )}
           </div>
         </CardHeader>
         <CardContent className="p-0 sm:px-6 sm:pb-4">
@@ -565,7 +564,10 @@ export const DashboardPage: React.FC = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredDailySalaryRows.slice(0, 8).map(({ employee, record }) => (
+                {(showAllDailySalary
+                  ? filteredDailySalaryRows
+                  : filteredDailySalaryRows.slice(0, 8)
+                ).map(({ employee, record }) => (
                   <TableRow key={employee.id}>
                     <TableCell className="font-semibold text-primary">
                       {employee.id}
@@ -605,8 +607,29 @@ export const DashboardPage: React.FC = () => {
               </TableBody>
             </Table>
           </div>
+          {filteredDailySalaryRows.length > 8 && (
+            <div className="px-4 py-2.5 text-xs text-muted-foreground flex items-center justify-between border-t border-border">
+              <span>
+                {showAllDailySalary
+                  ? filteredDailySalaryRows.length
+                  : 8}{" "}
+                / {filteredDailySalaryRows.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAllDailySalary((prev) => !prev)}
+                className="font-semibold text-primary hover:underline cursor-pointer"
+              >
+                {showAllDailySalary
+                  ? `${language === "ta" ? "சுருக்கு" : "Show Less"} ↑`
+                  : `${t.dashboard.viewAll} →`}
+              </button>
+            </div>
+          )}
         </CardContent>
-      </Card>
+          </Card>
+        </TabsContent>
+      </Tabs>
 
       {/* Main Section: 7-Day Attendance Chart & Biometric Device Status */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[13fr_7fr]">

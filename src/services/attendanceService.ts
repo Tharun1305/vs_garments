@@ -21,6 +21,7 @@ import {
 import {
   calculateShiftWage,
   enrichAttendanceRecord,
+  getSingleShiftFixedWage,
 } from "@/utils/salaryCalculator";
 
 const SEEDED_DATE_KEY = "vsg_hrms_attendance_seeded_date";
@@ -188,6 +189,7 @@ export const attendanceService = {
       input.status,
       settings.salary.shiftWageRules,
       {
+        employeeId: input.employeeId,
         verificationStatus: input.verificationStatus,
         approvedWage: input.approvedWage,
       }
@@ -263,31 +265,34 @@ export const attendanceService = {
         .map((record) => record.employeeId)
     );
 
-    const { workingHours, overtimeHours } = calculateWorkingHours(
-      "09:00",
-      "18:00",
-      settings.attendance.standardDailyHours
-    );
     const { isLate, lateMinutes } = checkIsLate(
       "09:00",
       settings.attendance.lateCutoffTime
-    );
-    const wage = calculateShiftWage(
-      "09:00",
-      "18:00",
-      "Present",
-      settings.salary.shiftWageRules
     );
 
     const added: AttendanceRecord[] = [];
     for (const emp of employees) {
       if (!existing.has(emp.id)) {
+        const defaultCheckOut =
+          getSingleShiftFixedWage(emp.id) !== null ? "20:30" : "18:00";
+        const { workingHours, overtimeHours } = calculateWorkingHours(
+          "09:00",
+          defaultCheckOut,
+          settings.attendance.standardDailyHours
+        );
+        const wage = calculateShiftWage(
+          "09:00",
+          defaultCheckOut,
+          "Present",
+          settings.salary.shiftWageRules,
+          { employeeId: emp.id }
+        );
         added.push({
           id: `ATT-${date}-${emp.id}`,
           employeeId: emp.id,
           date,
           checkIn: "09:00",
-          checkOut: "18:00",
+          checkOut: defaultCheckOut,
           workingHours,
           overtimeHours,
           status: "Present",

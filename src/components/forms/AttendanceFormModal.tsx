@@ -149,6 +149,7 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
     }
   }, [t]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const watchedEmployeeId = watch("employeeId");
   const watchedStatus = watch("status");
   const watchedIn = watch("checkIn") || "";
   const watchedOut = watch("checkOut") || "";
@@ -171,14 +172,18 @@ export const AttendanceFormModal: React.FC<AttendanceFormModalProps> = ({
         showTimes ? watchedOut : "",
         watchedStatus,
         settings.salary.shiftWageRules,
-        overrideWage !== "auto"
-          ? {
-              verificationStatus: "Verified",
-              approvedWage: Number(overrideWage),
-            }
-          : undefined
+        {
+          employeeId: watchedEmployeeId,
+          ...(overrideWage !== "auto"
+            ? {
+                verificationStatus: "Verified" as const,
+                approvedWage: Number(overrideWage),
+              }
+            : {}),
+        }
       ),
     [
+      watchedEmployeeId,
       showTimes,
       watchedIn,
       watchedOut,

@@ -11,7 +11,10 @@ import {
   getRelativeDateISO,
   getTodayISO,
 } from "@/utils/dateFormatter";
-import { calculateShiftWage } from "@/utils/salaryCalculator";
+import {
+  calculateShiftWage,
+  getSingleShiftFixedWage,
+} from "@/utils/salaryCalculator";
 
 export function generateAttendanceForDate(
   employees: Employee[],
@@ -126,6 +129,12 @@ export function generateAttendanceForDate(
         checkIn = "08:48";
         checkOut = "18:05";
       }
+
+      if (getSingleShiftFixedWage(emp.id) !== null && checkOut) {
+        // Single-shift fixed wage employees (09:00 AM - 08:30 PM)
+        checkIn = "08:50";
+        checkOut = "20:35";
+      }
     }
 
     const { workingHours, overtimeHours } = calculateWorkingHours(
@@ -137,7 +146,9 @@ export function generateAttendanceForDate(
       status === "Present" || status === "Half Day"
         ? checkIsLate(checkIn, "09:00")
         : { isLate: false, lateMinutes: 0 };
-    const wage = calculateShiftWage(checkIn, checkOut, status);
+    const wage = calculateShiftWage(checkIn, checkOut, status, undefined, {
+      employeeId: emp.id,
+    });
 
     records.push({
       id: `ATT-${dateISO}-${emp.id}`,

@@ -20,7 +20,10 @@ export const API_CONFIG = {
   get baseUrl(): string {
     return resolveApiBaseUrl();
   },
-  esslGatewayUrl: import.meta.env.VITE_ESSL_SDK_URL || "",
+  get esslGatewayUrl(): string {
+    const custom = (import.meta.env.VITE_ESSL_SDK_URL || "").trim();
+    return custom ? custom.replace(/\/+$/, "") : `${resolveApiBaseUrl()}/biometric`;
+  },
   useDemoMode: false,
 };
 
