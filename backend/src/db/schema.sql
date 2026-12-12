@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS biometric_device_users (
   privilege INTEGER NOT NULL DEFAULT 0,
   has_password BOOLEAN NOT NULL DEFAULT FALSE,
   card_number VARCHAR(40) NOT NULL DEFAULT '',
+  admin_display_name VARCHAR(120),
   fingerprint_count INTEGER,
   face_enrolled BOOLEAN,
   matched_employee_id VARCHAR(30) REFERENCES employees(id) ON UPDATE CASCADE ON DELETE SET NULL,

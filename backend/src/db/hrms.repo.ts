@@ -34,6 +34,13 @@ export interface EmployeeRow {
   status: "Active" | "Inactive";
   shift?: string;
   leaveBalance: { casual: number; sick: number; earned: number };
+  biometricPin?: string;
+  deviceName?: string;
+  adminDisplayName?: string;
+  deviceUserRowId?: number;
+  mappingStatus?: "Mapped" | "Unmapped";
+  deviceStatus?: "Active" | "Inactive";
+  rosterSource?: "Biometric" | "Manual";
 }
 
 function mapEmployeeRow(r: Record<string, unknown>): EmployeeRow {
@@ -60,6 +67,57 @@ function mapEmployeeRow(r: Record<string, unknown>): EmployeeRow {
   };
 }
 
+export function mapBiometricRosterRow(r: Record<string, unknown>): EmployeeRow {
+  const pin = String(r.biometric_pin || "").trim();
+  const deviceName = String(r.device_name || "").trim();
+  const adminDisplayName = r.admin_display_name
+    ? String(r.admin_display_name).trim()
+    : "";
+  const displayName =
+    adminDisplayName || deviceName || `Device User #${pin}`;
+  const isMapped = Boolean(r.matched_employee_id && r.id);
+  const deviceStatus: "Active" | "Inactive" =
+    r.device_status === "Inactive" ? "Inactive" : "Active";
+
+  if (isMapped) {
+    const base = mapEmployeeRow(r);
+    return {
+      ...base,
+      fullName: displayName,
+      fullNameTa: undefined,
+      biometricPin: pin,
+      deviceName,
+      adminDisplayName: adminDisplayName || undefined,
+      deviceUserRowId: Number(r.device_user_row_id),
+      mappingStatus: "Mapped",
+      deviceStatus,
+      rosterSource: "Biometric",
+    };
+  }
+
+  return {
+    id: `PIN-${pin}`,
+    rNo: /^\d+$/.test(pin) ? Number(pin) : undefined,
+    fullName: displayName,
+    phone: "-",
+    address: "",
+    department: "Unassigned",
+    designation: Number(r.privilege) === 14 ? "Device Admin" : "Biometric User",
+    joiningDate: toIsoDate(r.first_seen_at),
+    biometricId: `PIN-${pin}`,
+    monthlySalary: 0,
+    status: deviceStatus,
+    leaveBalance: { casual: 0, sick: 0, earned: 0 },
+    biometricPin: pin,
+    deviceName,
+    adminDisplayName: adminDisplayName || undefined,
+    deviceUserRowId: Number(r.device_user_row_id),
+    mappingStatus: "Unmapped",
+    deviceStatus,
+    rosterSource: "Biometric",
+  };
+}
+
 export const employeesRepo = {
   async list(): Promise<EmployeeRow[]> {
     const pool = requirePool();
@@ -67,6 +125,45 @@ export const employeesRepo = {
       `SELECT * FROM employees ORDER BY COALESCE(r_no, 999999) ASC, id ASC`
     );
     return res.rows.map(mapEmployeeRow);
+  },
+
+  async listBiometricRoster(): Promise<EmployeeRow[]> {
+    const pool = requirePool();
+    const res = await pool.query(
+      `SELECT u.id AS device_user_row_id,
+              u.device_id,
+              u.device_uid,
+              u.biometric_pin,
+              u.device_name,
+              u.admin_display_name,
+              u.privilege,
+              u.matched_employee_id,
+              u.mapping_status,
+              u.device_status,
+              u.first_seen_at,
+              e.id,
+              e.r_no,
+              e.full_name,
+              e.full_name_ta,
+              e.photo,
+              e.phone,
+              e.address,
+              e.department,
+              e.designation,
+              e.joining_date,
+              e.biometric_id,
+              e.monthly_salary,
+              e.status,
+              e.shift,
+              e.casual_leave_balance,
+              e.sick_leave_balance,
+              e.earned_leave_balance
+       FROM biometric_device_users u
+       LEFT JOIN employees e ON e.id = u.matched_employee_id
+       ORDER BY CASE WHEN u.biometric_pin ~ '^\\d+$' THEN u.biometric_pin::int ELSE 999999 END ASC,
+                u.biometric_pin ASC`
+    );
+    return res.rows.map(mapBiometricRosterRow);
   },
 
   async getById(id: string): Promise<EmployeeRow | null> {

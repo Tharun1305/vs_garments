@@ -15,6 +15,7 @@ import { EmployeeAvatar } from "@/components/common/EmployeeAvatar";
 import { EmptyState } from "@/components/common/EmptyState";
 import { PageHeader } from "@/components/common/PageHeader";
 import { EmployeeStatusBadge } from "@/components/common/StatusBadge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -71,15 +72,37 @@ const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
         <EmployeeAvatar name={emp.fullName} photo={emp.photo} size="sm" />
       </TableCell>
       <TableCell className="font-semibold text-primary whitespace-nowrap">
-        {emp.id}
+        <div className="flex flex-col">
+          <span>{emp.biometricPin ? `PIN #${emp.biometricPin}` : emp.id}</span>
+          {emp.mappingStatus === "Mapped" && (
+            <span className="text-[11px] font-medium text-muted-foreground">
+              {emp.id}
+            </span>
+          )}
+        </div>
       </TableCell>
       <TableCell>
-        <Link
-          to={`/employees/${emp.id}`}
-          className="font-semibold text-foreground hover:text-primary hover:underline"
-        >
-          {displayName}
-        </Link>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {emp.mappingStatus === "Unmapped" ? (
+            <span className="font-semibold text-foreground">{displayName}</span>
+          ) : (
+            <Link
+              to={`/employees/${emp.id}`}
+              className="font-semibold text-foreground hover:text-primary hover:underline"
+            >
+              {displayName}
+            </Link>
+          )}
+          {emp.mappingStatus === "Unmapped" ? (
+            <Badge variant="warning" className="text-[10px]">
+              Unmapped
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="text-[10px]">
+              eSSL
+            </Badge>
+          )}
+        </div>
       </TableCell>
       <TableCell className="whitespace-nowrap">{emp.phone}</TableCell>
       <TableCell className="font-semibold whitespace-nowrap text-[#3478F6]">
@@ -90,31 +113,39 @@ const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
       </TableCell>
       <TableCell>
         <div className="flex items-center justify-end gap-1.5">
-          <Button variant="outline" size="sm" className="whitespace-nowrap" asChild>
-            <Link to={`/employees/${emp.id}`}>
-              <Eye className="h-4 w-4 shrink-0" />
-              {viewLabel}
-            </Link>
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="whitespace-nowrap"
-            onClick={() => onEdit(emp)}
-          >
-            <Pencil className="h-4 w-4 shrink-0" />
-            {editLabel}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
-            onClick={() => onDelete(emp)}
-            title={deleteLabel}
-            aria-label={deleteLabel}
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
+          {emp.mappingStatus === "Unmapped" ? (
+            <Button variant="outline" size="sm" className="whitespace-nowrap" asChild>
+              <Link to="/biometric">Link / Register</Link>
+            </Button>
+          ) : (
+            <>
+              <Button variant="outline" size="sm" className="whitespace-nowrap" asChild>
+                <Link to={`/employees/${emp.id}`}>
+                  <Eye className="h-4 w-4 shrink-0" />
+                  {viewLabel}
+                </Link>
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="whitespace-nowrap"
+                onClick={() => onEdit(emp)}
+              >
+                <Pencil className="h-4 w-4 shrink-0" />
+                {editLabel}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
+                onClick={() => onDelete(emp)}
+                title={deleteLabel}
+                aria-label={deleteLabel}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </>
+          )}
         </div>
       </TableCell>
     </TableRow>
@@ -139,14 +170,21 @@ const EmployeeMobileCard = React.memo<EmployeeItemProps>(
           <div className="flex items-center gap-3 min-w-[165px] flex-1">
             <EmployeeAvatar name={emp.fullName} photo={emp.photo} size="md" />
             <div className="min-w-0 flex-1">
-              <Link
-                to={`/employees/${emp.id}`}
-                className="block break-words text-base font-bold leading-snug text-foreground hover:text-primary"
-              >
-                {displayName}
-              </Link>
+              {emp.mappingStatus === "Unmapped" ? (
+                <span className="block break-words text-base font-bold leading-snug text-foreground">
+                  {displayName}
+                </span>
+              ) : (
+                <Link
+                  to={`/employees/${emp.id}`}
+                  className="block break-words text-base font-bold leading-snug text-foreground hover:text-primary"
+                >
+                  {displayName}
+                </Link>
+              )}
               <p className="break-words text-sm text-muted-foreground">
-                {emp.id}
+                {emp.biometricPin ? `PIN #${emp.biometricPin}` : emp.id}
+                {emp.mappingStatus === "Mapped" ? ` • ${emp.id}` : " • Unmapped"}
               </p>
             </div>
           </div>
@@ -159,30 +197,38 @@ const EmployeeMobileCard = React.memo<EmployeeItemProps>(
           </span>
         </div>
         <div className="flex flex-wrap gap-2 pt-1">
-          <Button variant="outline" size="sm" className="min-h-[40px] min-w-[90px] flex-1" asChild>
-            <Link to={`/employees/${emp.id}`}>
-              <Eye className="h-4 w-4 shrink-0" />
-              {viewLabel}
-            </Link>
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="min-h-[40px] min-w-[90px] flex-1"
-            onClick={() => onEdit(emp)}
-          >
-            <Pencil className="h-4 w-4 shrink-0" />
-            {editLabel}
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            className="min-h-[40px] min-w-[40px] shrink-0"
-            aria-label={deleteLabel}
-            onClick={() => onDelete(emp)}
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
+          {emp.mappingStatus === "Unmapped" ? (
+            <Button variant="outline" size="sm" className="min-h-[40px] flex-1" asChild>
+              <Link to="/biometric">Link / Register</Link>
+            </Button>
+          ) : (
+            <>
+              <Button variant="outline" size="sm" className="min-h-[40px] min-w-[90px] flex-1" asChild>
+                <Link to={`/employees/${emp.id}`}>
+                  <Eye className="h-4 w-4 shrink-0" />
+                  {viewLabel}
+                </Link>
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="min-h-[40px] min-w-[90px] flex-1"
+                onClick={() => onEdit(emp)}
+              >
+                <Pencil className="h-4 w-4 shrink-0" />
+                {editLabel}
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                className="min-h-[40px] min-w-[40px] shrink-0"
+                aria-label={deleteLabel}
+                onClick={() => onDelete(emp)}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </>
+          )}
         </div>
       </CardContent>
     </Card>
@@ -199,6 +245,7 @@ export const EmployeesPage: React.FC = () => {
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [mappingFilter, setMappingFilter] = useState("ALL");
   const [page, setPage] = useState(1);
   const [showAll, setShowAll] = useState(false);
 
@@ -226,20 +273,22 @@ export const EmployeesPage: React.FC = () => {
     const q = deferredSearch.trim().toLowerCase();
     return employees.filter((emp) => {
       if (statusFilter !== "ALL" && emp.status !== statusFilter) return false;
+      if (mappingFilter !== "ALL" && emp.mappingStatus !== mappingFilter) return false;
       if (!q) return true;
       return (
         matchesNameSearch(emp.fullName, q, emp.fullNameTa) ||
         emp.id.toLowerCase().includes(q) ||
         emp.phone.toLowerCase().includes(q) ||
         emp.biometricId.toLowerCase().includes(q) ||
+        String(emp.biometricPin || "").includes(q) ||
         String(emp.rNo || "").includes(q)
       );
     });
-  }, [employees, deferredSearch, statusFilter]);
+  }, [employees, deferredSearch, statusFilter, mappingFilter]);
 
   useEffect(() => {
     setPage(1);
-  }, [deferredSearch, statusFilter]);
+  }, [deferredSearch, statusFilter, mappingFilter]);
 
   const totalPages = Math.max(
     1,
@@ -301,7 +350,7 @@ export const EmployeesPage: React.FC = () => {
               />
             </div>
 
-            <div className="md:col-span-4">
+            <div className="md:col-span-2">
               <Select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
@@ -310,6 +359,17 @@ export const EmployeesPage: React.FC = () => {
                 <option value="ALL">{t.employees.allStatuses}</option>
                 <option value="Active">{t.employees.status.Active}</option>
                 <option value="Inactive">{t.employees.status.Inactive}</option>
+              </Select>
+            </div>
+            <div className="md:col-span-2">
+              <Select
+                value={mappingFilter}
+                onChange={(e) => setMappingFilter(e.target.value)}
+                aria-label="Filter mapping"
+              >
+                <option value="ALL">All Device Users</option>
+                <option value="Mapped">Mapped Only</option>
+                <option value="Unmapped">Unmapped Only</option>
               </Select>
             </div>
           </div>

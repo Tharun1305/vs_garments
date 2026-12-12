@@ -46,7 +46,7 @@ function handlePgError(err: unknown, res: import("express").Response): boolean {
 
 hrmsRouter.get("/hrms/bootstrap", async (_req, res, next) => {
   try {
-    const employees = await employeesRepo.list();
+    const employees = await employeesRepo.listBiometricRoster();
     const attendance = await attendanceRepo.list();
     const holidays = await attendanceRepo.listHolidays();
     const weeklyReports = await attendanceRepo.listWeeklyReports();
@@ -86,7 +86,7 @@ hrmsRouter.get("/dashboard/summary", async (req, res, next) => {
       typeof req.query.date === "string"
         ? req.query.date
         : new Date().toISOString().slice(0, 10);
-    const employees = await employeesRepo.list();
+    const employees = await employeesRepo.listBiometricRoster();
     const todayAtt = await attendanceRepo.list({ date: today });
     const devices = await devicesRepo.listDevices();
     const leaves = await leavesRepo.list();
@@ -119,7 +119,7 @@ hrmsRouter.get("/dashboard/summary", async (req, res, next) => {
 
 hrmsRouter.get("/reports/summary", async (_req, res, next) => {
   try {
-    const employees = await employeesRepo.list();
+    const employees = await employeesRepo.listBiometricRoster();
     const attendance = await attendanceRepo.list();
     const payrollRuns = await payrollRepo.listRuns();
     const weeklyReports = await attendanceRepo.listWeeklyReports();
@@ -176,7 +176,7 @@ const employeeSchema = z.object({
 
 hrmsRouter.get("/employees", async (_req, res, next) => {
   try {
-    res.json(await employeesRepo.list());
+    res.json(await employeesRepo.listBiometricRoster());
   } catch (err) {
     next(err);
   }

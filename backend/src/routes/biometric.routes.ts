@@ -571,6 +571,39 @@ biometricRouter.post("/device-users/:id/map", adminOnly, async (req, res, next) 
   }
 });
 
+biometricRouter.patch("/device-users/:id/name", adminOnly, async (req, res, next) => {
+  const rowId = Number(req.params.id);
+  const displayName =
+    typeof req.body?.adminDisplayName === "string"
+      ? req.body.adminDisplayName.trim()
+      : "";
+  if (!Number.isInteger(rowId) || rowId <= 0 || displayName.length > 120) {
+    res.status(400).json({ error: "Valid device user id and adminDisplayName (<=120 chars) required" });
+    return;
+  }
+  try {
+    const pool = db.getPool();
+    if (!pool) {
+      res.status(503).json({ error: "PostgreSQL unavailable" });
+      return;
+    }
+    const upd = await pool.query(
+      `UPDATE biometric_device_users
+       SET admin_display_name = NULLIF($1, ''), updated_at = NOW()
+       WHERE id = $2
+       RETURNING id, biometric_pin AS "biometricPin", admin_display_name AS "adminDisplayName"`,
+      [displayName, rowId]
+    );
+    if (upd.rowCount === 0) {
+      res.status(404).json({ error: "Device user not found" });
+      return;
+    }
+    res.json({ ok: true, user: upd.rows[0] });
+  } catch (err) {
+    next(err);
+  }
+});
+
 biometricRouter.post("/sync-state", adminOnly, async (req, res, next) => {
   try {
     const attendanceRecords = Array.isArray(req.body?.attendanceRecords)

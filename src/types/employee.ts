@@ -20,4 +20,11 @@ export interface Employee {
   status: EmployeeStatus;
   shift?: string;
   leaveBalance: LeaveBalance;
+  biometricPin?: string;
+  deviceName?: string;
+  adminDisplayName?: string;
+  deviceUserRowId?: number;
+  mappingStatus?: "Mapped" | "Unmapped";
+  deviceStatus?: "Active" | "Inactive";
+  rosterSource?: "Biometric" | "Manual";
 }
