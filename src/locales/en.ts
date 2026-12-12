@@ -392,10 +392,14 @@ export const en = {
       punchTypes: {
         IN: "IN",
         OUT: "OUT",
+        UNKNOWN: "Unknown",
       },
       verifyModes: {
         Fingerprint: "Fingerprint",
         Face: "Face",
+        Card: "Card",
+        Password: "Password",
+        Unknown: "Unknown",
       },
       noLogs: "No logs",
     },

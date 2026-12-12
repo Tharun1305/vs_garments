@@ -1,8 +1,4 @@
-import {
-  generateAttendanceForDate,
-  generateInitialAttendance,
-  getInitialHolidays,
-} from "@/data/attendance";
+import { getInitialHolidays } from "@/data/attendance";
 import { syncMutation } from "@/services/apiClient";
 import { employeeService } from "@/services/employeeService";
 import { settingsService } from "@/services/settingsService";
@@ -24,9 +20,6 @@ import {
   getSingleShiftFixedWage,
 } from "@/utils/salaryCalculator";
 
-const SEEDED_DATE_KEY = "vsg_hrms_attendance_seeded_date";
-const SHIFT_WAGE_SEED_KEY = "vsg_hrms_shift_wage_v1";
-
 function deduplicateByEmployeeDate(
   records: AttendanceRecord[]
 ): AttendanceRecord[] {
@@ -44,76 +37,13 @@ function deduplicateByEmployeeDate(
 export const attendanceService = {
   getAll(): AttendanceRecord[] {
     const rules = settingsService.get().salary.shiftWageRules;
-    let all = storageService.get<AttendanceRecord[]>(
+    const all = storageService.get<AttendanceRecord[]>(
       STORAGE_KEYS.ATTENDANCE,
-      () => generateInitialAttendance(employeeService.getAll())
+      () => []
     );
-    const today = getTodayISO();
-    let changed = false;
-
-    try {
-      // One-time refresh of initial demo records so Shift 2 (₹130), Both Shifts (₹550),
-      // and Missing Punch examples appear cleanly for existing browser sessions.
-      if (
-        typeof localStorage !== "undefined" &&
-        !localStorage.getItem(SHIFT_WAGE_SEED_KEY)
-      ) {
-        const freshDemo = generateInitialAttendance(employeeService.getAll());
-        const demoMap = new Map(
-          freshDemo.map((r) => [`${r.employeeId}::${r.date}`, r])
-        );
-        const existingMap = new Map(
-          all.map((r) => [`${r.employeeId}::${r.date}`, r])
-        );
-        const upgraded: AttendanceRecord[] = [];
-        for (const [key, demoRec] of demoMap.entries()) {
-          const cur = existingMap.get(key);
-          // Preserve records manually edited by the user
-          if (cur && cur.correctedByAdmin) {
-            upgraded.push(cur);
-          } else {
-            upgraded.push(demoRec);
-          }
-          existingMap.delete(key);
-        }
-        // Keep any custom-date records not in the 15-day demo window
-        for (const extra of existingMap.values()) {
-          upgraded.push(extra);
-        }
-        all = upgraded;
-        changed = true;
-        localStorage.setItem(SHIFT_WAGE_SEED_KEY, "1");
-        localStorage.setItem(SEEDED_DATE_KEY, today);
-      }
-
-      const hasToday = all.some((rec) => rec.date === today);
-      const lastSeeded =
-        typeof localStorage !== "undefined"
-          ? localStorage.getItem(SEEDED_DATE_KEY)
-          : null;
-      if (!hasToday && lastSeeded !== today) {
-        const todayRecords = generateAttendanceForDate(
-          employeeService.getAll(),
-          today,
-          0
-        );
-        all = [...todayRecords, ...all];
-        changed = true;
-        if (typeof localStorage !== "undefined") {
-          localStorage.setItem(SEEDED_DATE_KEY, today);
-        }
-      }
-      if (typeof localStorage !== "undefined" && !lastSeeded) {
-        localStorage.setItem(SEEDED_DATE_KEY, today);
-      }
-    } catch {
-      // ignore non-browser storage errors
-    }
 
     const deduped = deduplicateByEmployeeDate(all);
-    if (deduped.length !== all.length) {
-      changed = true;
-    }
+    const changed = deduped.length !== all.length;
 
     const enriched = deduped.map((rec) => enrichAttendanceRecord(rec, rules));
     if (changed) {
@@ -334,13 +264,9 @@ export const attendanceService = {
   },
 
   reset(): AttendanceRecord[] {
-    const initial = generateInitialAttendance(employeeService.getAll());
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(SEEDED_DATE_KEY, getTodayISO());
-    }
-    storageService.set(STORAGE_KEYS.ATTENDANCE, initial);
+    storageService.set(STORAGE_KEYS.ATTENDANCE, []);
     storageService.set(STORAGE_KEYS.HOLIDAYS, getInitialHolidays());
-    return initial;
+    return [];
   },
 };
 

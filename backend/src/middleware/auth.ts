@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
 
-export type UserRole = "admin";
+export type UserRole = "admin" | "sync_agent";
 
 export interface AuthenticatedUser {
   username: string;

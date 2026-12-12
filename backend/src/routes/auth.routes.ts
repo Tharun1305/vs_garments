@@ -53,6 +53,31 @@ authRouter.post("/login", authRateLimiter, (req, res, next) => {
   }
 });
 
+authRouter.post("/agent-login", authRateLimiter, (req, res, next) => {
+  try {
+    const { username, password } = LoginSchema.parse(req.body);
+    if (!env.syncAgentPassword || env.syncAgentPassword.length < 12) {
+      res.status(503).json({ error: "Sync agent credential not configured on server" });
+      return;
+    }
+    const ok =
+      safeCompare(username, env.syncAgentUsername) &&
+      safeCompare(password, env.syncAgentPassword);
+    if (!ok) {
+      res.status(401).json({ error: "Invalid sync agent credentials" });
+      return;
+    }
+    const token = signSessionToken({ username, role: "sync_agent" });
+    res.json({
+      token,
+      user: { username, role: "sync_agent" },
+      expiresIn: "8h",
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 authRouter.get("/me", requireAuth, (req: AuthenticatedRequest, res) => {
   res.json({ user: req.user });
 });

@@ -1,3 +1,4 @@
+import { db } from "../config/database.js";
 import {
   biometricRepo,
   type StoredAttendanceRecord,
@@ -33,13 +34,24 @@ export function parseEsslRawText(rawText: string): RawPunchInput[] {
     const employeeId = parts[0];
     if (!employeeId) continue;
 
-    // Case 1: parts[1] = "YYYY-MM-DD HH:mm:ss"
-    const dtMatch = parts[1].match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/);
+    // Case 1: parts[1] = "YYYY-MM-DD HH:mm(:ss)"
+    const dtMatch = parts[1].match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})(?::(\d{2}))?/);
     if (dtMatch) {
+      const rawType = (parts[2] || "").toUpperCase();
+      const punchType: "IN" | "OUT" | "UNKNOWN" =
+        rawType === "OUT" || rawType === "1" || rawType === "2" || rawType === "5"
+          ? "OUT"
+          : rawType === "IN" || rawType === "0" || rawType === "3" || rawType === "4"
+            ? "IN"
+            : "UNKNOWN";
+      const verifyMode = parts[3] || "Unknown";
       punches.push({
         employeeId,
         workDate: dtMatch[1],
         time: dtMatch[2],
+        second: dtMatch[3] ? Number(dtMatch[3]) : 0,
+        punchType,
+        verifyMode,
       });
       continue;
     }
@@ -54,6 +66,7 @@ export function parseEsslRawText(rawText: string): RawPunchInput[] {
         employeeId,
         workDate: parts[1],
         time: parts[2].slice(0, 5),
+        second: parts[2].length >= 8 ? Number(parts[2].slice(6, 8)) : 0,
       });
     }
   }
@@ -63,20 +76,234 @@ export function parseEsslRawText(rawText: string): RawPunchInput[] {
 
 export type StoreBackendType = "postgresql" | "mongodb" | "local-file-fallback";
 
+export async function mapRawPunchesToEmployees(
+  punches: RawPunchInput[]
+): Promise<{
+  mapped: RawPunchInput[];
+  unmappedPunches: RawPunchInput[];
+  unmappedPins: string[];
+}> {
+  const pool = db.getPool();
+  if (!pool) return { mapped: punches, unmappedPunches: [], unmappedPins: [] };
+
+  const empRes = await pool.query<{
+    id: string;
+    r_no: number | null;
+    biometric_id: string | null;
+  }>(`SELECT id, r_no, biometric_id FROM employees`);
+
+  const lookup = new Map<string, string>();
+  for (const emp of empRes.rows) {
+    lookup.set(emp.id.toUpperCase(), emp.id);
+    if (emp.r_no != null) lookup.set(String(emp.r_no), emp.id);
+    if (emp.biometric_id) lookup.set(emp.biometric_id.toUpperCase(), emp.id);
+  }
+
+  const mapped: RawPunchInput[] = [];
+  const unmappedPunches: RawPunchInput[] = [];
+  const unmappedSet = new Set<string>();
+  for (const p of punches) {
+    const raw = p.employeeId.trim();
+    const empId =
+      lookup.get(raw.toUpperCase()) ||
+      lookup.get(String(Number(raw))) ||
+      (Number.isFinite(Number(raw))
+        ? lookup.get(`BIO-${1000 + Number(raw)}`)
+        : undefined);
+    if (empId) {
+      mapped.push({ ...p, employeeId: empId });
+    } else {
+      unmappedSet.add(raw);
+      unmappedPunches.push(p);
+    }
+  }
+  return { mapped, unmappedPunches, unmappedPins: Array.from(unmappedSet) };
+}
+
 export async function processAndStoreEsslPunches(
   punches: RawPunchInput[],
-  deviceId = "ESSL-VSG-01"
+  deviceId = "ESSL-VSG-01",
+  options?: { requirePostgres?: boolean }
 ): Promise<{
   processed: DailyEmployeeWageRow[];
   backend: StoreBackendType;
+  committed: boolean;
+  received: number;
+  persisted: number;
+  duplicated: number;
+  unmapped: number;
+  unmappedPins: string[];
 }> {
-  const calculated = calculateDailyWagesFromPunches(punches);
+  const pool = db.getPool();
+  if (options?.requirePostgres && !pool) {
+    throw new Error("POSTGRES_UNAVAILABLE");
+  }
+
+  const { mapped, unmappedPunches, unmappedPins } =
+    await mapRawPunchesToEmployees(punches);
+
+  let punchesForCalc = mapped;
+  let persisted = 0;
+  let duplicated = 0;
+
+  if (pool) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+
+      // 1. Insert mapped punches idempotently inside the single transaction
+      for (const p of mapped) {
+        const sec = String(p.second ?? 0).padStart(2, "0");
+        const punchTime = `${p.workDate} ${p.time.slice(0, 5)}:${sec}+05:30`;
+        const pType =
+          p.punchType === "OUT" ? "OUT" : p.punchType === "IN" ? "IN" : "UNKNOWN";
+        const vMode = p.verifyMode || "Unknown";
+        const ins = await client.query(
+          `INSERT INTO biometric_punch_logs (device_id, employee_id, biometric_id, punch_time, punch_type, verify_mode)
+           VALUES ($1, $2, $2, $3::timestamptz, $4, $5)
+           ON CONFLICT (device_id, employee_id, punch_time) DO NOTHING`,
+          [deviceId, p.employeeId, punchTime, pType, vMode]
+        );
+        if ((ins.rowCount || 0) > 0) persisted++;
+        else duplicated++;
+      }
+
+      // 2. Stage unmapped punches safely in biometric_punch_logs
+      for (const u of unmappedPunches) {
+        const sec = String(u.second ?? 0).padStart(2, "0");
+        const punchTime = `${u.workDate} ${u.time.slice(0, 5)}:${sec}+05:30`;
+        const pType =
+          u.punchType === "OUT" ? "OUT" : u.punchType === "IN" ? "IN" : "UNKNOWN";
+        const vMode = u.verifyMode || "Unknown";
+        const ins = await client.query(
+          `INSERT INTO biometric_punch_logs (device_id, employee_id, biometric_id, punch_time, punch_type, verify_mode, employee_name)
+           VALUES ($1, $2, $3, $4::timestamptz, $5, $6, $7)
+           ON CONFLICT (device_id, employee_id, punch_time) DO NOTHING`,
+          [
+            deviceId,
+            `UNMAPPED:${u.employeeId}`,
+            u.employeeId,
+            punchTime,
+            pType,
+            vMode,
+            `Unmapped PIN #${u.employeeId}`,
+          ]
+        );
+        if ((ins.rowCount || 0) > 0) persisted++;
+        else duplicated++;
+      }
+
+      // 3. Query full-day punches for affected (employee_id, work_date) inside SAME transaction
+      if (mapped.length > 0) {
+        const affectedDates = Array.from(new Set(mapped.map((p) => p.workDate)));
+        const affectedEmps = Array.from(new Set(mapped.map((p) => p.employeeId)));
+        const existingRes = await client.query<{
+          employee_id: string;
+          work_date: string;
+          punch_hm: string;
+        }>(
+          `SELECT employee_id,
+                  TO_CHAR(punch_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS work_date,
+                  TO_CHAR(punch_time AT TIME ZONE 'Asia/Kolkata', 'HH24:MI') AS punch_hm
+           FROM biometric_punch_logs
+           WHERE employee_id = ANY($1::text[])
+             AND punch_type IN ('IN', 'OUT')
+             AND TO_CHAR(punch_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') = ANY($2::text[])`,
+          [affectedEmps, affectedDates]
+        );
+        const affectedKeys = new Set(
+          mapped
+            .filter((p) => p.punchType !== "UNKNOWN")
+            .map((p) => `${p.employeeId}::${p.workDate}`)
+        );
+        const merged = existingRes.rows
+          .filter((r) => affectedKeys.has(`${r.employee_id}::${r.work_date}`))
+          .map((r) => ({
+            employeeId: r.employee_id,
+            workDate: r.work_date,
+            time: r.punch_hm,
+          }));
+        punchesForCalc = merged;
+      }
+
+      const calculated = calculateDailyWagesFromPunches(punchesForCalc);
+
+      // 4. Upsert attendance_wages protecting corrected_by_admin = TRUE
+      for (const row of calculated) {
+        await client.query(
+          `INSERT INTO attendance_wages (
+             employee_id, work_date, check_in, check_out, status, source,
+             shift1_completed, shift2_completed, shift1_pay, shift2_pay,
+             daily_wage, shift_breakdown, missing_punch, pending_verification,
+             verification_status, updated_at
+           ) VALUES ($1,$2,$3,$4,'Present','Biometric',$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
+           ON CONFLICT (employee_id, work_date) DO UPDATE SET
+             check_in = EXCLUDED.check_in,
+             check_out = EXCLUDED.check_out,
+             shift1_completed = EXCLUDED.shift1_completed,
+             shift2_completed = EXCLUDED.shift2_completed,
+             shift1_pay = EXCLUDED.shift1_pay,
+             shift2_pay = EXCLUDED.shift2_pay,
+             daily_wage = EXCLUDED.daily_wage,
+             shift_breakdown = EXCLUDED.shift_breakdown,
+             missing_punch = EXCLUDED.missing_punch,
+             pending_verification = EXCLUDED.pending_verification,
+             verification_status = EXCLUDED.verification_status,
+             updated_at = NOW()
+           WHERE attendance_wages.corrected_by_admin = FALSE`,
+          [
+            row.employeeId,
+            row.workDate,
+            row.checkIn,
+            row.checkOut,
+            row.shift1Completed,
+            row.shift2Completed,
+            row.shift1Pay,
+            row.shift2Pay,
+            row.dailyWage,
+            row.shiftBreakdown,
+            row.missingPunch,
+            row.pendingVerification,
+            row.verificationStatus,
+          ]
+        );
+      }
+
+      await client.query("COMMIT");
+      return {
+        processed: calculated,
+        backend: "postgresql",
+        committed: true,
+        received: punches.length,
+        persisted,
+        duplicated,
+        unmapped: unmappedPunches.length,
+        unmappedPins,
+      };
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  const calculated = calculateDailyWagesFromPunches(punchesForCalc);
   const backend = await biometricRepo.savePunchesAndWages(
-    punches,
+    mapped,
     calculated,
     deviceId
   );
-  return { processed: calculated, backend };
+  return {
+    processed: calculated,
+    backend,
+    committed: false,
+    received: punches.length,
+    persisted: 0,
+    duplicated: 0,
+    unmapped: unmappedPunches.length,
+    unmappedPins,
+  };
 }
 
 export async function syncStateToStore(

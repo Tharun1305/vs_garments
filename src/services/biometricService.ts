@@ -1,9 +1,8 @@
 import {
   DEFAULT_ROUTER_IP,
   INITIAL_BIOMETRIC_DEVICES,
-  generateInitialPunchLogs,
 } from "@/data/devices";
-import { API_CONFIG, syncMutation } from "@/services/apiClient";
+import { API_CONFIG, apiRequest, syncMutation } from "@/services/apiClient";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
@@ -11,13 +10,13 @@ import { weeklySalaryService } from "@/services/weeklySalaryService";
 import type {
   BiometricDevice,
   BiometricDeviceStatus,
+  BiometricDeviceUserRow,
   BiometricPunchLog,
 } from "@/types";
 import { getTodayISO } from "@/utils/dateFormatter";
 import { aggregateBiometricPunchesByEmployee } from "@/utils/salaryCalculator";
 
 const IPV4_REGEX = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
-const PUNCH_PAIR_SEED_KEY = "vsg_hrms_punch_logs_inout_v1";
 
 export function isValidIPv4(ip: string): boolean {
   return IPV4_REGEX.test(ip.trim());
@@ -80,16 +79,132 @@ export const biometricService = {
     suggestedRouterIp: string;
     interfaceName: string | null;
   }> {
-    const res = await fetch(`${API_CONFIG.esslGatewayUrl}/network-info`);
-    if (!res.ok) {
-      throw new Error("NETWORK_DETECT_FAILED");
-    }
-    return (await res.json()) as {
-      detected: boolean;
-      hostIp: string | null;
-      suggestedRouterIp: string;
-      interfaceName: string | null;
+    return apiRequest("/biometric/network-info");
+  },
+
+  async getSyncAgentStatus(): Promise<{
+    agentTelemetry?: {
+      lastSyncAt: string | null;
+      lastAttemptAt: string | null;
+      deviceConnected: boolean;
+      pendingQueueCount: number;
+      lastError: string | null;
+      serialNumber: string | null;
+      deviceTime: string | null;
+      userCounts: number | null;
+      logCounts: number | null;
     };
+  }> {
+    return apiRequest("/biometric/status");
+  },
+
+  async getDeviceUsers(): Promise<{
+    mapped: BiometricDeviceUserRow[];
+    unmapped: BiometricDeviceUserRow[];
+    summary: { total: number; mapped: number; unmapped: number; inactive: number };
+  }> {
+    return apiRequest("/biometric/device-users");
+  },
+
+  async mapDeviceUser(
+    deviceUserId: number,
+    employeeId: string
+  ): Promise<{ ok: boolean; relinkedPunches: number }> {
+    return apiRequest(`/biometric/device-users/${deviceUserId}/map`, {
+      method: "POST",
+      body: JSON.stringify({ employeeId }),
+    });
+  },
+
+  async testLiveDeviceConnection(ip: string): Promise<{
+    ok: boolean;
+    connected: boolean;
+    host?: string;
+    port?: number;
+    latencyMs?: number;
+    userCounts?: number;
+    logCounts?: number;
+    logCapacity?: number;
+    serialNumber?: string;
+    deviceTime?: string;
+    error?: string;
+    hint?: string;
+  }> {
+    return apiRequest("/biometric/test-device", {
+      method: "POST",
+      body: JSON.stringify({ ip, port: 4370, commKey: 0 }),
+    });
+  },
+
+  async pullLiveDeviceLogs(
+    ip: string,
+    deviceId: string
+  ): Promise<{
+    ok: boolean;
+    error?: string;
+    hint?: string;
+    summary?: {
+      usersFetched: number;
+      rawLogsFetched: number;
+      mappedEmployees: number;
+      mappedPunches: number;
+      punchLogsInserted: number;
+      dailyAttendanceCalculated: number;
+      attendanceRowsInserted: number;
+      attendanceRowsUpdated: number;
+      unmappedDeviceUserIds: string[];
+      deviceInfo?: {
+        serialNumber?: string;
+        deviceTime?: string;
+      };
+      dateRange: { earliest: string | null; latest: string | null };
+    };
+  }> {
+    const data = await apiRequest<{
+      ok: boolean;
+      error?: string;
+      hint?: string;
+      summary?: {
+        usersFetched: number;
+        rawLogsFetched: number;
+        mappedEmployees: number;
+        mappedPunches: number;
+        punchLogsInserted: number;
+        dailyAttendanceCalculated: number;
+        attendanceRowsInserted: number;
+        attendanceRowsUpdated: number;
+        unmappedDeviceUserIds: string[];
+        deviceInfo?: {
+          serialNumber?: string;
+          deviceTime?: string;
+        };
+        dateRange: { earliest: string | null; latest: string | null };
+      };
+    }>("/biometric/pull-device", {
+      method: "POST",
+      body: JSON.stringify({ ip, port: 4370, commKey: 0, deviceId, saveToDb: true }),
+    });
+
+    if (data.ok && data.summary) {
+      const current = storageService.get<BiometricDevice[]>(
+        STORAGE_KEYS.DEVICES,
+        () => INITIAL_BIOMETRIC_DEVICES
+      );
+      const nowIso = new Date().toISOString();
+      const updated = current.map((d) =>
+        d.deviceId === deviceId || d.ipAddress === ip
+          ? {
+              ...d,
+              status: "Connected" as BiometricDeviceStatus,
+              lastSync: nowIso,
+              totalPunchRecords: data.summary!.rawLogsFetched,
+            }
+          : d
+      );
+      storageService.set(STORAGE_KEYS.DEVICES, updated);
+    }
+
+    return data;
   },
 
   getDevices(): BiometricDevice[] {
@@ -109,56 +224,10 @@ export const biometricService = {
   },
 
   getLogs(deviceId?: string): BiometricPunchLog[] {
-    const allEmployees = employeeService.getAll();
-    const activeEmployees = allEmployees.filter((e) => e.status === "Active");
-    const staffPool = activeEmployees.length > 0 ? activeEmployees : allEmployees;
-    const primaryDevice = this.getDevices()[0] ?? INITIAL_BIOMETRIC_DEVICES[0];
-
-    let logs = storageService.get<BiometricPunchLog[]>(
+    const logs = storageService.get<BiometricPunchLog[]>(
       STORAGE_KEYS.PUNCH_LOGS,
-      () => generateInitialPunchLogs(staffPool, primaryDevice)
+      () => []
     );
-
-    const today = getTodayISO();
-
-    try {
-      if (
-        typeof localStorage !== "undefined" &&
-        !localStorage.getItem(PUNCH_PAIR_SEED_KEY)
-      ) {
-        const freshPaired = generateInitialPunchLogs(staffPool, primaryDevice);
-        const oldNonToday = logs.filter((l) => !l.punchTime.startsWith(today));
-        const customToday = logs.filter(
-          (l) =>
-            l.punchTime.startsWith(today) &&
-            !l.id.startsWith(`LOG-${today}-${l.employeeId}`)
-        );
-        const maxInit = Math.max(350, staffPool.length * 5);
-        const combined = [...customToday, ...freshPaired, ...oldNonToday];
-        logs = Array.from(new Map(combined.map((l) => [l.id, l])).values()).slice(
-          0,
-          maxInit
-        );
-        storageService.set(STORAGE_KEYS.PUNCH_LOGS, logs);
-        localStorage.setItem(PUNCH_PAIR_SEED_KEY, "1");
-      }
-    } catch {
-      // ignore non-browser storage issues
-    }
-
-    const todayLogs = logs.filter((l) => l.punchTime.startsWith(today));
-    const loggedTodayIds = new Set(todayLogs.map((l) => l.employeeId));
-    const missingTodayLogs = generateInitialPunchLogs(
-      staffPool,
-      primaryDevice
-    ).filter((log) => !loggedTodayIds.has(log.employeeId));
-
-    if (missingTodayLogs.length > 0) {
-      const olderLogs = logs.filter((l) => !l.punchTime.startsWith(today));
-      const maxLogs = Math.max(350, staffPool.length * 5);
-      logs = [...todayLogs, ...missingTodayLogs, ...olderLogs].slice(0, maxLogs);
-      storageService.set(STORAGE_KEYS.PUNCH_LOGS, logs);
-    }
 
     if (!deviceId) return logs;
     return logs.filter((l) => l.deviceId === deviceId);
@@ -380,6 +449,18 @@ export const biometricService = {
       }
       if (!dateStr || !timeStr) continue;
 
+      let explicitType: BiometricPunchLog["punchType"] | null = null;
+      if (dtMatch && parts[2]) {
+        const rawT = parts[2].toUpperCase();
+        if (rawT === "IN" || rawT === "0" || rawT === "3" || rawT === "4") {
+          explicitType = "IN";
+        } else if (rawT === "OUT" || rawT === "1" || rawT === "2" || rawT === "5") {
+          explicitType = "OUT";
+        } else {
+          explicitType = "UNKNOWN";
+        }
+      }
+
       datesAffected.add(dateStr);
       parsedLogs.push({
         id: `LOG-${dateStr}-${emp.id}-${timeStr.replace(/:/g, "")}`,
@@ -389,7 +470,8 @@ export const biometricService = {
         employeeId: emp.id,
         employeeName: emp.fullName,
         punchTime: `${dateStr} ${timeStr}`,
-        punchType: Number(timeStr.slice(0, 2)) >= 16 ? "OUT" : "IN",
+        punchType:
+          explicitType ?? (Number(timeStr.slice(0, 2)) >= 16 ? "OUT" : "IN"),
         verifyMode: "Fingerprint",
       });
     }
@@ -454,17 +536,7 @@ export const biometricService = {
   reset(): void {
     storageService.set(STORAGE_KEYS.ROUTER_IP, DEFAULT_ROUTER_IP);
     storageService.set(STORAGE_KEYS.DEVICES, INITIAL_BIOMETRIC_DEVICES);
-    storageService.set(
-      STORAGE_KEYS.PUNCH_LOGS,
-      generateInitialPunchLogs(employeeService.getAll())
-    );
-    try {
-      if (typeof localStorage !== "undefined") {
-        localStorage.setItem(PUNCH_PAIR_SEED_KEY, "1");
-      }
-    } catch {
-      // ignore non-browser storage errors
-    }
+    storageService.set(STORAGE_KEYS.PUNCH_LOGS, []);
   },
 };
 

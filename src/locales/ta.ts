@@ -403,10 +403,14 @@ export const ta: DeepStringify<TranslationDict> = {
       punchTypes: {
         IN: "உள்",
         OUT: "வெளி",
+        UNKNOWN: "தெரியாதது",
       },
       verifyModes: {
         Fingerprint: "கைரேகை",
         Face: "முகம்",
+        Card: "அட்டை",
+        Password: "கடவுச்சொல்",
+        Unknown: "தெரியாதது",
       },
       noLogs: "பதிவுகள் இல்லை",
     },

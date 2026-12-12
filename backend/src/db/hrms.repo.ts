@@ -1237,7 +1237,12 @@ export const devicesRepo = {
       employeeId: String(r.employee_id),
       employeeName: String(r.employee_name || r.employee_id),
       punchTime: new Date(r.punch_time).toISOString().replace("T", " ").slice(0, 19),
-      punchType: r.punch_type === "OUT" ? "OUT" : "IN",
+      punchType:
+        r.punch_type === "OUT"
+          ? "OUT"
+          : r.punch_type === "IN"
+            ? "IN"
+            : "UNKNOWN",
       verifyMode: String(r.verify_mode || "Fingerprint"),
     }));
   },

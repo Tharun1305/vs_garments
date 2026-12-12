@@ -81,12 +81,20 @@ export const biometricRepo = {
       try {
         await client.query("BEGIN");
         for (const p of punches) {
-          const punchTime = `${p.workDate} ${p.time.slice(0, 5)}:00`;
+          const sec = String(p.second ?? 0).padStart(2, "0");
+          const punchTime = `${p.workDate} ${p.time.slice(0, 5)}:${sec}+05:30`;
+          const pType =
+            p.punchType === "OUT"
+              ? "OUT"
+              : p.punchType === "IN"
+                ? "IN"
+                : "UNKNOWN";
+          const vMode = p.verifyMode || "Unknown";
           await client.query(
             `INSERT INTO biometric_punch_logs (device_id, employee_id, biometric_id, punch_time, punch_type, verify_mode)
-             VALUES ($1, $2, $2, $3::timestamptz, 'IN', 'Fingerprint')
+             VALUES ($1, $2, $2, $3::timestamptz, $4, $5)
              ON CONFLICT (device_id, employee_id, punch_time) DO NOTHING`,
-            [deviceId, p.employeeId, punchTime]
+            [deviceId, p.employeeId, punchTime, pType, vMode]
           );
         }
         for (const row of calculated) {
@@ -109,7 +117,8 @@ export const biometricRepo = {
                missing_punch = EXCLUDED.missing_punch,
                pending_verification = EXCLUDED.pending_verification,
                verification_status = EXCLUDED.verification_status,
-               updated_at = NOW()`,
+               updated_at = NOW()
+             WHERE attendance_wages.corrected_by_admin = FALSE`,
             [
               row.employeeId,
               row.workDate,

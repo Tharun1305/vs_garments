@@ -89,6 +89,10 @@ const AppRoutes: React.FC = () => {
   useEffect(() => {
     if (!isSignedOut) {
       runHydration();
+      const pollId = setInterval(() => {
+        void hrmsHydrationService.hydrateFromBackend();
+      }, 30000);
+      return () => clearInterval(pollId);
     }
   }, [isSignedOut, runHydration]);
 

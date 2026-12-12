@@ -33,6 +33,8 @@ export const env = {
   jwtSecret: process.env.JWT_SECRET || "dev-only-jwt-secret-change-in-prod",
   adminUsername: process.env.ADMIN_USERNAME || "admin",
   adminPassword: process.env.ADMIN_PASSWORD || "admin123",
+  syncAgentUsername: process.env.ESSL_AGENT_USERNAME || "essl-sync-agent",
+  syncAgentPassword: (process.env.ESSL_AGENT_PASSWORD || "").trim(),
   defaultProvider: (VALID_PROVIDERS.includes(
     (process.env.DEFAULT_AI_PROVIDER || "").toLowerCase() as ProviderId
   )

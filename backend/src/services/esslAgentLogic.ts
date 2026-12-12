@@ -1,0 +1,189 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import type { EsslDeviceUser } from "./esslTcpClient.js";
+
+export interface QueuedPunch {
+  recordKey: string;
+  userSn: number;
+  deviceUserId: string;
+  workDate: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  second: number;
+  punchType: "IN" | "OUT" | "UNKNOWN";
+  verifyMode: string;
+}
+
+export interface AgentCheckpointState {
+  lastSyncedTimestamp: string | null; // "YYYY-MM-DD HH:mm:ss"
+  recentSyncedKeys: string[]; // keys within rolling overlap window
+  lastSyncAt: string | null;
+  lastUsersHash: string | null;
+  pendingQueue: QueuedPunch[];
+}
+
+export function computeUsersSnapshotHash(users: EsslDeviceUser[]): string {
+  const normalized = [...users]
+    .map((u) => ({
+      uid: u.uid,
+      role: u.role,
+      userId: u.userId.trim(),
+      name: u.name.trim(),
+      hasPassword: Boolean(u.hasPassword),
+      cardNumber: u.cardNumber || "",
+    }))
+    .sort((a, b) => a.userId.localeCompare(b.userId));
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(normalized))
+    .digest("hex");
+}
+
+export function buildPunchTimestamp(p: {
+  workDate: string;
+  time: string;
+  second?: number;
+}): string {
+  const sec = String(p.second ?? 0).padStart(2, "0");
+  return `${p.workDate} ${p.time.slice(0, 5)}:${sec}`;
+}
+
+export function buildStableRecordKey(p: {
+  deviceUserId: string;
+  workDate: string;
+  time: string;
+  second?: number;
+  userSn: number;
+}): string {
+  // Composite key preserves distinct punches even with identical timestamps
+  // and remains immune to 16-bit userSn wrap-around when combined with rolling timestamp window.
+  return `${p.deviceUserId.trim()}|${buildPunchTimestamp(p)}|${p.userSn}`;
+}
+
+export function shiftTimestampMinutes(ts: string, deltaMinutes: number): string {
+  // Parse "YYYY-MM-DD HH:mm:ss" in UTC-neutral math (calendar arithmetic)
+  const [datePart, timePart] = ts.split(" ");
+  const [y, m, d] = datePart.split("-").map(Number);
+  const [hh, mm, ss] = timePart.split(":").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, hh, mm, ss || 0));
+  dt.setUTCMinutes(dt.getUTCMinutes() + deltaMinutes);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())} ${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}:${pad(dt.getUTCSeconds())}`;
+}
+
+/**
+ * Selects punches that have not yet been durably synced or queued.
+ * Uses a rolling 24-hour overlap window (1440 min) before lastSyncedTimestamp
+ * plus stable recordKey deduplication, immune to 16-bit userSn wrap-around and >20 punch bursts.
+ */
+export function selectIncrementalPunches(
+  deviceLogs: Array<{
+    userSn: number;
+    deviceUserId: string;
+    workDate: string;
+    time: string;
+    second?: number;
+    punchType?: "IN" | "OUT" | "UNKNOWN";
+    verifyMode?: string;
+  }>,
+  state: AgentCheckpointState,
+  overlapMinutes = 1440
+): QueuedPunch[] {
+  const recentSet = new Set(state.recentSyncedKeys);
+  const queuedSet = new Set(state.pendingQueue.map((q) => q.recordKey));
+  const floorTs = state.lastSyncedTimestamp
+    ? shiftTimestampMinutes(state.lastSyncedTimestamp, -overlapMinutes)
+    : null;
+
+  const selected: QueuedPunch[] = [];
+  for (const log of deviceLogs) {
+    const ts = buildPunchTimestamp(log);
+    if (floorTs && ts < floorTs) continue;
+
+    const recordKey = buildStableRecordKey(log);
+    if (recentSet.has(recordKey) || queuedSet.has(recordKey)) continue;
+
+    queuedSet.add(recordKey);
+    selected.push({
+      recordKey,
+      userSn: log.userSn,
+      deviceUserId: log.deviceUserId.trim(),
+      workDate: log.workDate,
+      time: log.time,
+      second: log.second ?? 0,
+      punchType: log.punchType || "UNKNOWN",
+      verifyMode: log.verifyMode || "Fingerprint",
+    });
+  }
+
+  return selected;
+}
+
+/**
+ * Advances checkpoint ONLY for a batch confirmed as committed to PostgreSQL.
+ */
+export function commitBatchToState(
+  state: AgentCheckpointState,
+  committedBatch: QueuedPunch[],
+  maxRecentKeys = 5000
+): AgentCheckpointState {
+  const committedKeys = new Set(committedBatch.map((b) => b.recordKey));
+  let maxTs = state.lastSyncedTimestamp;
+  const mergedKeys = [...state.recentSyncedKeys];
+
+  for (const b of committedBatch) {
+    const ts = buildPunchTimestamp(b);
+    if (!maxTs || ts > maxTs) maxTs = ts;
+    mergedKeys.push(b.recordKey);
+  }
+
+  const dedupedKeys =
+    mergedKeys.length > maxRecentKeys
+      ? mergedKeys.slice(mergedKeys.length - maxRecentKeys)
+      : mergedKeys;
+
+  return {
+    lastSyncedTimestamp: maxTs,
+    recentSyncedKeys: dedupedKeys,
+    lastSyncAt: new Date().toISOString(),
+    lastUsersHash: state.lastUsersHash,
+    pendingQueue: state.pendingQueue.filter((q) => !committedKeys.has(q.recordKey)),
+  };
+}
+
+export function loadAgentState(stateFile: string): AgentCheckpointState {
+  try {
+    if (fs.existsSync(stateFile)) {
+      const parsed = JSON.parse(
+        fs.readFileSync(stateFile, "utf-8")
+      ) as Partial<AgentCheckpointState>;
+      return {
+        lastSyncedTimestamp: parsed.lastSyncedTimestamp || null,
+        recentSyncedKeys: Array.isArray(parsed.recentSyncedKeys)
+          ? parsed.recentSyncedKeys
+          : [],
+        lastSyncAt: parsed.lastSyncAt || null,
+        lastUsersHash: parsed.lastUsersHash || null,
+        pendingQueue: Array.isArray(parsed.pendingQueue)
+          ? parsed.pendingQueue
+          : [],
+      };
+    }
+  } catch {
+    // ignore corrupt state
+  }
+  return {
+    lastSyncedTimestamp: null,
+    recentSyncedKeys: [],
+    lastSyncAt: null,
+    lastUsersHash: null,
+    pendingQueue: [],
+  };
+}
+
+export function saveAgentState(stateFile: string, state: AgentCheckpointState): void {
+  fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+  const tmp = `${stateFile}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2), "utf-8");
+  fs.renameSync(tmp, stateFile);
+}

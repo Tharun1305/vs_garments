@@ -24,6 +24,27 @@ export interface BiometricPunchLog {
   employeeId: string;
   employeeName: string;
   punchTime: string; // YYYY-MM-DD HH:mm:ss
-  punchType: "IN" | "OUT";
-  verifyMode: "Fingerprint" | "Face" | "Card";
+  punchType: "IN" | "OUT" | "UNKNOWN";
+  verifyMode: "Fingerprint" | "Face" | "Card" | "Password" | "Unknown";
+}
+
+export interface BiometricDeviceUserRow {
+  id: number;
+  deviceId: string;
+  deviceUid: number;
+  biometricPin: string;
+  deviceName: string;
+  privilege: number;
+  hasPassword: boolean;
+  cardNumber: string;
+  fingerprintCount: number | null;
+  faceEnrolled: boolean | null;
+  matchedEmployeeId: string | null;
+  mappingStatus: "Mapped" | "Unmapped";
+  deviceStatus: "Active" | "Inactive";
+  firstSeenAt: string;
+  lastSeenAt: string;
+  employeeName?: string | null;
+  employeeDepartment?: string | null;
+  employeeStatus?: string | null;
 }

@@ -57,6 +57,9 @@ export interface RawPunchInput {
   employeeId: string;
   workDate: string; // YYYY-MM-DD
   time: string; // HH:mm
+  second?: number;
+  punchType?: "IN" | "OUT" | "UNKNOWN";
+  verifyMode?: string;
 }
 
 export interface DailyEmployeeWageRow extends WageCalculationOutput {
@@ -260,6 +263,8 @@ export function calculateDailyWagesFromPunches(
   const grouped = new Map<string, string[]>();
 
   for (const p of punches) {
+    // UNKNOWN punches are preserved in logs but never generate check-in/check-out/wages
+    if (p.punchType === "UNKNOWN") continue;
     if (parseTimeToMinutes(p.time) === null) continue;
     const key = `${p.employeeId}::${p.workDate}`;
     const list = grouped.get(key) || [];

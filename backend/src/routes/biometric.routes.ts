@@ -1,7 +1,9 @@
+import net from "node:net";
 import os from "node:os";
 import { Router } from "express";
 import { z } from "zod";
 import { db } from "../config/database.js";
+import { requireAuth, requireRole } from "../middleware/auth.js";
 import {
   getBiometricStoreStatus,
   getWeeklyReportsFromStore,
@@ -11,11 +13,163 @@ import {
   verifyAndRecalculateAttendance,
 } from "../services/esslSyncService.js";
 import {
+  syncEsslDeviceToDatabase,
+} from "../services/esslDeviceSync.js";
+import { testEsslDeviceConnection } from "../services/esslTcpClient.js";
+import {
+  listDeviceUsersFromPostgres,
+  mapDeviceUserToEmployee,
+  syncDeviceUsersToPostgres,
+} from "../services/esslUserSync.js";
+import {
   DEFAULT_SHIFT_WAGE_RULES,
   calculateDailyWagesFromPunches,
 } from "../services/wageCalculator.js";
 
 export const biometricRouter = Router();
+
+/**
+ * eSSL ADMS iClock Push Receiver (standard GET handshake + POST ATTLOG).
+ * Kept separate from admin JWT auth because the eSSL device cannot log in as a user.
+ */
+async function isAuthorizedDeviceSn(sn: string): Promise<boolean> {
+  const clean = sn.trim();
+  if (!clean) return false;
+  const envAllowed = (process.env.ESSL_ALLOWED_SNS || "TDBD241501504,ESSL-VSG-01")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (envAllowed.includes(clean)) return true;
+
+  const pool = db.getPool();
+  if (!pool) return false;
+  const res = await pool.query(
+    `SELECT 1 FROM biometric_devices WHERE device_id = $1 LIMIT 1`,
+    [clean]
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+
+biometricRouter.get("/iclock/cdata", async (req, res, next) => {
+  try {
+    const sn = typeof req.query.SN === "string" ? req.query.SN : "";
+    if (sn && !(await isAuthorizedDeviceSn(sn))) {
+      res.status(403).type("text/plain").send("ERR: UNKNOWN SN");
+      return;
+    }
+    res.type("text/plain").send("OK");
+  } catch (err) {
+    next(err);
+  }
+});
+
+biometricRouter.get("/iclock/getrequest", async (req, res, next) => {
+  try {
+    const sn = typeof req.query.SN === "string" ? req.query.SN : "";
+    if (sn && !(await isAuthorizedDeviceSn(sn))) {
+      res.status(403).type("text/plain").send("ERR: UNKNOWN SN");
+      return;
+    }
+    res.type("text/plain").send("OK");
+  } catch (err) {
+    next(err);
+  }
+});
+
+biometricRouter.post("/iclock/devicecmd", async (req, res, next) => {
+  try {
+    const sn = typeof req.query.SN === "string" ? req.query.SN : "";
+    if (sn && !(await isAuthorizedDeviceSn(sn))) {
+      res.status(403).type("text/plain").send("ERR: UNKNOWN SN");
+      return;
+    }
+    res.type("text/plain").send("OK");
+  } catch (err) {
+    next(err);
+  }
+});
+
+biometricRouter.post("/iclock/cdata", async (req, res, next) => {
+  try {
+    const rawText = typeof req.body === "string" ? req.body : "";
+    const sn = typeof req.query.SN === "string" ? req.query.SN : "";
+    if (!sn || !(await isAuthorizedDeviceSn(sn))) {
+      res.status(403).type("text/plain").send("ERR: UNKNOWN SN");
+      return;
+    }
+    const table = typeof req.query.table === "string" ? req.query.table.toUpperCase() : "ATTLOG";
+    if (table !== "ATTLOG") {
+      res.type("text/plain").send("OK");
+      return;
+    }
+    const punches = parseEsslRawText(rawText);
+    if (punches.length > 0) {
+      await processAndStoreEsslPunches(punches, sn);
+    }
+    res.type("text/plain").send(`OK: ${punches.length}`);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Protect all routes after /iclock/* with JWT authentication
+biometricRouter.use(requireAuth);
+
+const adminOnly = requireRole(["admin"]);
+const agentOrAdmin = requireRole(["admin", "sync_agent"]);
+
+interface AgentTelemetry {
+  lastSyncAt: string | null;
+  lastAttemptAt: string | null;
+  deviceConnected: boolean;
+  pendingQueueCount: number;
+  lastError: string | null;
+  serialNumber: string | null;
+  deviceTime: string | null;
+  userCounts: number | null;
+  logCounts: number | null;
+}
+
+const agentTelemetry: AgentTelemetry = {
+  lastSyncAt: null,
+  lastAttemptAt: null,
+  deviceConnected: false,
+  pendingQueueCount: 0,
+  lastError: null,
+  serialNumber: null,
+  deviceTime: null,
+  userCounts: null,
+  logCounts: null,
+};
+
+function isAllowedPrivateLanIpv4(ip: string): boolean {
+  const trimmed = ip.trim();
+  if (!net.isIPv4(trimmed)) return false;
+  const parts = trimmed.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+    return false;
+  }
+  const [a, b] = parts;
+  // Allow only RFC-1918 private LAN ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16)
+  // Rejects loopback (127.x), link-local/metadata (169.254.x), 0.0.0.0, multicast, and public IPs.
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
+const deviceIpSchema = z
+  .string()
+  .trim()
+  .refine(isAllowedPrivateLanIpv4, {
+    message: "Device IP must be a valid private LAN IPv4 address (e.g. 192.168.1.201)",
+  });
+
+const devicePortSchema = z
+  .number()
+  .int()
+  .min(4370, "Port must be in the allowed eSSL range (4370-4379)")
+  .max(4379, "Port must be in the allowed eSSL range (4370-4379)");
 
 function getActiveLanInterface(): {
   hostIp: string;
@@ -43,7 +197,7 @@ function getActiveLanInterface(): {
   return null;
 }
 
-biometricRouter.get("/network-info", (_req, res) => {
+biometricRouter.get("/network-info", adminOnly, (_req, res) => {
   const lan = getActiveLanInterface();
   if (!lan) {
     res.json({
@@ -62,13 +216,83 @@ biometricRouter.get("/network-info", (_req, res) => {
   });
 });
 
-biometricRouter.get("/status", async (_req, res, next) => {
+biometricRouter.get("/status", adminOnly, async (_req, res, next) => {
   try {
     const status = await getBiometricStoreStatus();
-    res.json(status);
+    const pool = db.getPool();
+    if (pool && !agentTelemetry.lastSyncAt) {
+      const devRes = await pool.query<{
+        status: string;
+        last_sync: Date | null;
+        total_punch_records: number;
+      }>(
+        `SELECT status, last_sync, total_punch_records FROM biometric_devices ORDER BY id ASC LIMIT 1`
+      );
+      if (devRes.rows[0]) {
+        agentTelemetry.lastSyncAt = devRes.rows[0].last_sync
+          ? devRes.rows[0].last_sync.toISOString()
+          : null;
+        agentTelemetry.deviceConnected = devRes.rows[0].status === "Connected";
+        agentTelemetry.logCounts = Number(devRes.rows[0].total_punch_records || 0);
+      }
+    }
+    res.json({
+      ...status,
+      agentTelemetry,
+    });
   } catch (err) {
     next(err);
   }
+});
+
+const heartbeatSchema = z.object({
+  deviceConnected: z.boolean(),
+  pendingQueueCount: z.number().int().min(0).default(0),
+  lastSyncAt: z.string().nullable().optional(),
+  lastError: z.string().max(400).nullable().optional(),
+  serialNumber: z.string().max(80).nullable().optional(),
+  deviceTime: z.string().max(40).nullable().optional(),
+  userCounts: z.number().int().min(0).nullable().optional(),
+  logCounts: z.number().int().min(0).nullable().optional(),
+});
+
+biometricRouter.post("/agent-heartbeat", agentOrAdmin, async (req, res) => {
+  const parsed = heartbeatSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid heartbeat payload" });
+    return;
+  }
+  agentTelemetry.lastAttemptAt = new Date().toISOString();
+  agentTelemetry.deviceConnected = parsed.data.deviceConnected;
+  agentTelemetry.pendingQueueCount = parsed.data.pendingQueueCount;
+  agentTelemetry.lastError = parsed.data.lastError ?? null;
+  if (parsed.data.lastSyncAt) agentTelemetry.lastSyncAt = parsed.data.lastSyncAt;
+  if (parsed.data.serialNumber !== undefined) agentTelemetry.serialNumber = parsed.data.serialNumber;
+  if (parsed.data.deviceTime !== undefined) agentTelemetry.deviceTime = parsed.data.deviceTime;
+  if (parsed.data.userCounts !== undefined) agentTelemetry.userCounts = parsed.data.userCounts;
+  if (parsed.data.logCounts !== undefined) agentTelemetry.logCounts = parsed.data.logCounts;
+
+  const pool = db.getPool();
+  if (pool) {
+    const devStatus = parsed.data.deviceConnected
+      ? "Connected"
+      : parsed.data.lastError
+        ? "Error"
+        : "Disconnected";
+    await pool
+      .query(
+        `UPDATE biometric_devices
+         SET status = $1,
+             last_sync = COALESCE($2::timestamptz, last_sync),
+             total_punch_records = COALESCE($3::int, total_punch_records),
+             updated_at = NOW()
+         WHERE device_id = 'ESSL-VSG-01' OR id = 'DEV-1'`,
+        [devStatus, parsed.data.lastSyncAt ?? null, parsed.data.logCounts ?? null]
+      )
+      .catch(() => undefined);
+  }
+
+  res.json({ ok: true, agentTelemetry });
 });
 
 const calculateWagesSchema = z.object({
@@ -83,7 +307,7 @@ const calculateWagesSchema = z.object({
     .max(5000),
 });
 
-biometricRouter.get("/wage-rules", (_req, res) => {
+biometricRouter.get("/wage-rules", adminOnly, (_req, res) => {
   res.json({
     currency: "INR",
     mode: "two-punch-strict",
@@ -99,7 +323,7 @@ biometricRouter.get("/wage-rules", (_req, res) => {
   });
 });
 
-biometricRouter.post("/calculate-wages", async (req, res, next) => {
+biometricRouter.post("/calculate-wages", adminOnly, async (req, res, next) => {
   try {
     const parsed = calculateWagesSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -132,7 +356,8 @@ biometricRouter.post("/calculate-wages", async (req, res, next) => {
              shift2_pay = EXCLUDED.shift2_pay,
              daily_wage = EXCLUDED.daily_wage,
              missing_punch = EXCLUDED.missing_punch,
-             updated_at = NOW()`,
+             updated_at = NOW()
+           WHERE attendance_wages.corrected_by_admin = FALSE`,
           [
             row.employeeId,
             row.workDate,
@@ -170,7 +395,7 @@ biometricRouter.post("/calculate-wages", async (req, res, next) => {
  * eSSL ADMS / Push Attendance Endpoint & Raw Export Log Importer
  * Accepts either plain text eSSL ADMS/DAT/CSV lines or JSON { rawText, deviceId }.
  */
-biometricRouter.post("/import-logs", async (req, res, next) => {
+biometricRouter.post("/import-logs", agentOrAdmin, async (req, res, next) => {
   try {
     const rawText =
       typeof req.body === "string"
@@ -190,44 +415,163 @@ biometricRouter.post("/import-logs", async (req, res, next) => {
       return;
     }
 
-    const { processed, backend } = await processAndStoreEsslPunches(
-      punches,
-      deviceId
-    );
+    if (!db.getPool()) {
+      res.status(503).json({
+        error: "PostgreSQL unavailable; attendance not persisted",
+        storageBackend: "unavailable",
+        committed: false,
+      });
+      return;
+    }
+
+    const result = await processAndStoreEsslPunches(punches, deviceId, {
+      requirePostgres: true,
+    });
+    agentTelemetry.lastAttemptAt = new Date().toISOString();
+    agentTelemetry.lastSyncAt = agentTelemetry.lastAttemptAt;
+    agentTelemetry.deviceConnected = true;
+    agentTelemetry.lastError = null;
     res.json({
+      received: result.received,
+      persisted: result.persisted,
+      duplicated: result.duplicated,
+      unmapped: result.unmapped,
+      committed: result.committed,
       importedPunches: punches.length,
-      processedDays: processed.length,
-      storageBackend: backend,
-      records: processed,
+      processedDays: result.processed.length,
+      unmappedPins: result.unmappedPins,
+      storageBackend: result.backend,
+      records: result.processed,
     });
   } catch (err) {
+    if (err instanceof Error && err.message === "POSTGRES_UNAVAILABLE") {
+      res.status(503).json({
+        error: "PostgreSQL unavailable; attendance not persisted",
+        storageBackend: "unavailable",
+        committed: false,
+      });
+      return;
+    }
     next(err);
   }
 });
 
-/**
- * eSSL ADMS iClock Push Receiver (standard GET handshake + POST ATTLOG)
- */
-biometricRouter.get("/iclock/cdata", (_req, res) => {
-  res.type("text/plain").send("OK");
-});
-
-biometricRouter.post("/iclock/cdata", async (req, res, next) => {
+biometricRouter.get("/unmapped-punches", adminOnly, async (_req, res, next) => {
   try {
-    const rawText = typeof req.body === "string" ? req.body : "";
-    const sn =
-      typeof req.query.SN === "string" ? req.query.SN : "ESSL-ADMS-01";
-    const punches = parseEsslRawText(rawText);
-    if (punches.length > 0) {
-      await processAndStoreEsslPunches(punches, sn);
+    const pool = db.getPool();
+    if (!pool) {
+      res.status(503).json({ error: "PostgreSQL unavailable" });
+      return;
     }
-    res.type("text/plain").send(`OK: ${punches.length}`);
+    const r = await pool.query(
+      `SELECT biometric_id AS pin,
+              MAX(employee_name) AS "deviceName",
+              COUNT(*)::int AS "punchCount",
+              MIN(punch_time) AS "firstPunch",
+              MAX(punch_time) AS "lastPunch"
+       FROM biometric_punch_logs
+       WHERE employee_id LIKE 'UNMAPPED:%'
+       GROUP BY biometric_id
+       ORDER BY biometric_id ASC`
+    );
+    res.json({ unmappedPins: r.rows });
   } catch (err) {
     next(err);
   }
 });
 
-biometricRouter.post("/sync-state", async (req, res, next) => {
+const syncUsersSchema = z.object({
+  deviceId: z.string().min(1).max(50).default("TDBD241501504"),
+  isCompleteSnapshot: z.boolean().default(false),
+  users: z
+    .array(
+      z.object({
+        uid: z.number().int().min(0),
+        role: z.number().int().min(0).default(0),
+        userId: z.string().min(1).max(30),
+        name: z.string().max(120).default(""),
+        hasPassword: z.boolean().default(false),
+        cardNumber: z.string().max(40).default(""),
+      })
+    )
+    .max(5000),
+});
+
+biometricRouter.post("/sync-users", agentOrAdmin, async (req, res, next) => {
+  const parsed = syncUsersSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid device users payload", details: parsed.error.flatten() });
+    return;
+  }
+  if (parsed.data.users.length === 0) {
+    res.status(400).json({
+      error: "Refusing empty device users snapshot to protect existing enrolled records",
+      committed: false,
+    });
+    return;
+  }
+
+  try {
+    const result = await syncDeviceUsersToPostgres(parsed.data);
+    res.json(result);
+  } catch (err) {
+    if (err instanceof Error && err.message === "POSTGRES_UNAVAILABLE") {
+      res.status(503).json({
+        error: "PostgreSQL unavailable; device users not persisted",
+        storageBackend: "unavailable",
+        committed: false,
+      });
+      return;
+    }
+    next(err);
+  }
+});
+
+biometricRouter.get("/device-users", adminOnly, async (req, res, next) => {
+  try {
+    const deviceId =
+      typeof req.query.deviceId === "string" ? req.query.deviceId : undefined;
+    const data = await listDeviceUsersFromPostgres(deviceId);
+    res.json(data);
+  } catch (err) {
+    if (err instanceof Error && err.message === "POSTGRES_UNAVAILABLE") {
+      res.status(503).json({ error: "PostgreSQL unavailable" });
+      return;
+    }
+    next(err);
+  }
+});
+
+biometricRouter.post("/device-users/:id/map", adminOnly, async (req, res, next) => {
+  const rowId = Number(req.params.id);
+  const employeeId =
+    typeof req.body?.employeeId === "string" ? req.body.employeeId.trim() : "";
+  if (!Number.isInteger(rowId) || rowId <= 0 || !employeeId) {
+    res.status(400).json({ error: "Valid device user id and employeeId are required" });
+    return;
+  }
+
+  try {
+    const result = await mapDeviceUserToEmployee(rowId, employeeId);
+    res.json(result);
+  } catch (err) {
+    if (err instanceof Error && err.message === "POSTGRES_UNAVAILABLE") {
+      res.status(503).json({ error: "PostgreSQL unavailable" });
+      return;
+    }
+    if (err instanceof Error && err.message === "EMPLOYEE_NOT_FOUND") {
+      res.status(404).json({ error: "Employee not found" });
+      return;
+    }
+    if (err instanceof Error && err.message === "DEVICE_USER_NOT_FOUND") {
+      res.status(404).json({ error: "Device user not found" });
+      return;
+    }
+    next(err);
+  }
+});
+
+biometricRouter.post("/sync-state", adminOnly, async (req, res, next) => {
   try {
     const attendanceRecords = Array.isArray(req.body?.attendanceRecords)
       ? req.body.attendanceRecords
@@ -247,7 +591,7 @@ biometricRouter.post("/sync-state", async (req, res, next) => {
   }
 });
 
-biometricRouter.get("/weekly-reports", async (_req, res, next) => {
+biometricRouter.get("/weekly-reports", adminOnly, async (_req, res, next) => {
   try {
     const data = await getWeeklyReportsFromStore();
     res.json(data);
@@ -266,7 +610,7 @@ const verifySchema = z.object({
   notes: z.string().optional(),
 });
 
-biometricRouter.post("/verify-attendance", async (req, res, next) => {
+biometricRouter.post("/verify-attendance", adminOnly, async (req, res, next) => {
   try {
     const parsed = verifySchema.safeParse(req.body);
     if (!parsed.success) {
@@ -277,5 +621,79 @@ biometricRouter.post("/verify-attendance", async (req, res, next) => {
     res.json(result);
   } catch (err) {
     next(err);
+  }
+});
+
+const testDeviceSchema = z.object({
+  ip: deviceIpSchema.default("192.168.1.201"),
+  port: devicePortSchema.default(4370),
+  commKey: z.number().int().min(0).default(0),
+});
+
+biometricRouter.post("/test-device", adminOnly, async (req, res) => {
+  const parsed = testDeviceSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({
+      ok: false,
+      connected: false,
+      error: "Invalid device IP or port",
+      details: parsed.error.flatten(),
+    });
+    return;
+  }
+
+  try {
+    const result = await testEsslDeviceConnection(
+      parsed.data.ip,
+      parsed.data.port,
+      parsed.data.commKey
+    );
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unable to reach eSSL device";
+    res.json({
+      ok: false,
+      connected: false,
+      host: parsed.data.ip,
+      port: parsed.data.port,
+      error: message,
+      hint: "192.168.1.201 is a local LAN IP. Connect this backend to the VSGRAMENTS Wi-Fi router or run `npm --prefix backend run sync:essl` locally.",
+    });
+  }
+});
+
+const pullDeviceSchema = z.object({
+  ip: deviceIpSchema.default("192.168.1.201"),
+  port: devicePortSchema.default(4370),
+  commKey: z.number().int().min(0).default(0),
+  deviceId: z.string().min(1).max(40).default("DEV-001"),
+  sinceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  saveToDb: z.boolean().default(true),
+});
+
+biometricRouter.post("/pull-device", adminOnly, async (req, res) => {
+  const parsed = pullDeviceSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid device pull parameters", details: parsed.error.flatten() });
+    return;
+  }
+
+  try {
+    const summary = await syncEsslDeviceToDatabase({
+      host: parsed.data.ip,
+      port: parsed.data.port,
+      commKey: parsed.data.commKey,
+      deviceId: parsed.data.deviceId,
+      sinceDate: parsed.data.sinceDate,
+      saveToDb: parsed.data.saveToDb,
+    });
+    res.json({ ok: true, summary });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to connect to eSSL device";
+    res.status(502).json({
+      ok: false,
+      error: message,
+      hint: "192.168.1.201 is a local LAN IP. Run the backend or `npm run sync:essl` on a PC connected to the VSGRAMENTS Wi-Fi router.",
+    });
   }
 });

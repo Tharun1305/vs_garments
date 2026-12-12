@@ -305,6 +305,9 @@ export function aggregateBiometricPunchesByEmployee(
   const byEmployee = new Map<string, string[]>();
 
   for (const log of logs) {
+    // Ignore UNKNOWN punches so they never generate check-in, check-out, or wages;
+    // preserve IN, OUT, and legacy records where punchType is undefined/missing.
+    if (log.punchType === "UNKNOWN") continue;
     if (!log.punchTime.startsWith(dateISO)) continue;
     const timePart = log.punchTime.slice(11, 16);
     if (!timePart || parseTimeToMinutes(timePart) === null) continue;

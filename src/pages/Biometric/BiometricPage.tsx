@@ -7,6 +7,9 @@ import {
   Router,
   Search,
   Upload,
+  Users,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -24,7 +27,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Table,
@@ -38,7 +43,9 @@ import { useLanguage } from "@/hooks/useLanguage";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useToast } from "@/hooks/useToast";
 import { biometricService } from "@/services/biometricService";
-import type { BiometricDevice } from "@/types";
+import { employeeService } from "@/services/employeeService";
+import { hrmsHydrationService } from "@/services/hrmsHydrationService";
+import type { BiometricDevice, BiometricDeviceUserRow } from "@/types";
 import { formatDateTimeDDMMYYYY } from "@/utils/dateFormatter";
 import { matchesNameSearch } from "@/utils/tamilNames";
 
@@ -71,6 +78,34 @@ export const BiometricPage: React.FC = () => {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importText, setImportText] = useState("");
   const [importing, setImporting] = useState(false);
+  const [testingConnection, setTestingConnection] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<{
+    connected: boolean;
+    latencyMs?: number;
+    userCounts?: number;
+    logCounts?: number;
+    serialNumber?: string;
+    deviceTime?: string;
+    mappedEmployees?: number;
+    unmappedIds?: string[];
+    error?: string;
+    hint?: string;
+    pendingQueueCount?: number;
+    lastSyncAt?: string | null;
+    delayed?: boolean;
+  } | null>(null);
+  const [deviceUsersData, setDeviceUsersData] = useState<{
+    mapped: BiometricDeviceUserRow[];
+    unmapped: BiometricDeviceUserRow[];
+    summary: { total: number; mapped: number; unmapped: number; inactive: number };
+  }>({ mapped: [], unmapped: [], summary: { total: 0, mapped: 0, unmapped: 0, inactive: 0 } });
+  const [mappingSelections, setMappingSelections] = useState<Record<number, string>>({});
+  const [mappingBusyId, setMappingBusyId] = useState<number | null>(null);
+
+  const allEmployees = useMemo(() => {
+    void refreshTick;
+    return employeeService.getAll();
+  }, [refreshTick]);
 
   const devices = useMemo(() => {
     void refreshTick;
@@ -147,40 +182,147 @@ export const BiometricPage: React.FC = () => {
     );
   }, [deviceLogs, logSearch]);
 
-  const handleSyncDevice = (device: BiometricDevice) => {
-    if (device.status === "Disconnected" || device.status === "Error") {
-      showToast(
-        formatText(t.biometric.toast.syncDisconnected, {
-          name: translateDeviceName(device.name),
-        }),
-        "warning"
-      );
-      return;
+  const handleTestLiveConnection = async (ip: string, silent = false) => {
+    setTestingConnection(true);
+    try {
+      const res = await biometricService.testLiveDeviceConnection(ip);
+      setLiveStatus(res);
+      if (!silent) {
+        if (res.connected) {
+          showToast(
+            `eSSL Connected (${res.latencyMs}ms) • ${res.userCounts} Users • ${res.logCounts?.toLocaleString("en-IN")} Logs`,
+            "success"
+          );
+        } else {
+          showToast(res.error || "eSSL device not reachable", "warning");
+        }
+      }
+    } catch {
+      const fallback = {
+        connected: false,
+        error: "Unable to reach backend biometric API",
+      };
+      setLiveStatus(fallback);
+      if (!silent) {
+        showToast(fallback.error, "error");
+      }
+    } finally {
+      setTestingConnection(false);
     }
+  };
 
+  const refreshAgentStatus = async () => {
+    try {
+      const status = await biometricService.getSyncAgentStatus();
+      const tel = status.agentTelemetry;
+      if (tel && (tel.lastAttemptAt || tel.lastSyncAt)) {
+        const refTime = tel.lastSyncAt ? Date.parse(tel.lastSyncAt) : 0;
+        const delayed = refTime > 0 ? Date.now() - refTime > 5 * 60 * 1000 : false;
+        setLiveStatus((prev) => ({
+          ...prev,
+          connected: tel.deviceConnected,
+          serialNumber: tel.serialNumber || prev?.serialNumber,
+          deviceTime: tel.deviceTime || prev?.deviceTime,
+          userCounts: tel.userCounts ?? prev?.userCounts,
+          logCounts: tel.logCounts ?? prev?.logCounts,
+          pendingQueueCount: tel.pendingQueueCount,
+          lastSyncAt: tel.lastSyncAt,
+          delayed,
+          error: tel.lastError || prev?.error,
+        }));
+      }
+    } catch {
+      // ignore background telemetry poll error
+    }
+    try {
+      const usersRes = await biometricService.getDeviceUsers();
+      setDeviceUsersData(usersRes);
+    } catch {
+      // ignore if table not migrated yet
+    }
+  };
+
+  const handleLinkDeviceUser = async (rowId: number) => {
+    const empId = mappingSelections[rowId];
+    if (!empId) return;
+    setMappingBusyId(rowId);
+    try {
+      const res = await biometricService.mapDeviceUser(rowId, empId);
+      showToast(
+        `Linked device user to ${empId}${res.relinkedPunches ? ` (${res.relinkedPunches} punches relinked)` : ""}`,
+        "success"
+      );
+      await refreshAgentStatus();
+    } catch {
+      showToast("Failed to link device user", "error");
+    } finally {
+      setMappingBusyId(null);
+    }
+  };
+
+  useEffect(() => {
+    const primary = devices[0];
+    if (primary?.ipAddress) {
+      void handleTestLiveConnection(primary.ipAddress, true);
+    }
+    void refreshAgentStatus();
+    const id = setInterval(() => {
+      void refreshAgentStatus();
+    }, 30000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSyncDevice = async (device: BiometricDevice) => {
     setSyncingIds((prev) => [...prev, device.id]);
-    setTimeout(() => {
-      try {
-        const res = biometricService.simulateSync(device.id);
+    try {
+      const res = await biometricService.pullLiveDeviceLogs(
+        device.ipAddress,
+        device.deviceId
+      );
+      if (res.ok && res.summary) {
+        await hrmsHydrationService.hydrateFromBackend().catch(() => undefined);
+        const {
+          rawLogsFetched,
+          punchLogsInserted,
+          attendanceRowsInserted,
+          attendanceRowsUpdated,
+          mappedEmployees,
+          unmappedDeviceUserIds,
+          deviceInfo,
+        } = res.summary;
         showToast(
-          formatText(t.biometric.toast.syncSuccess, {
-            count: res.syncedCount,
-            name: translateDeviceName(device.name),
-          }),
+          punchLogsInserted === 0 &&
+            attendanceRowsInserted === 0 &&
+            attendanceRowsUpdated === 0
+            ? `eSSL Synced (${rawLogsFetched.toLocaleString("en-IN")} logs checked • 0 new, no duplicates)`
+            : `eSSL Synced: +${punchLogsInserted.toLocaleString("en-IN")} punches, +${attendanceRowsInserted} new, ${attendanceRowsUpdated} updated`,
           "success"
         );
-      } catch {
-        showToast(
-          formatText(t.biometric.toast.syncDisconnected, {
-            name: translateDeviceName(device.name),
-          }),
-          "warning"
-        );
-      } finally {
-        setSyncingIds((prev) => prev.filter((id) => id !== device.id));
-        setRefreshTick((v) => v + 1);
+        setLiveStatus((prev) => ({
+          ...prev,
+          connected: true,
+          userCounts: res.summary!.usersFetched,
+          logCounts: res.summary!.rawLogsFetched,
+          serialNumber: deviceInfo?.serialNumber || prev?.serialNumber,
+          deviceTime: deviceInfo?.deviceTime || prev?.deviceTime,
+          mappedEmployees,
+          unmappedIds: unmappedDeviceUserIds,
+        }));
+      } else {
+        showToast(res.error || "eSSL sync failed", "warning");
+        setLiveStatus({
+          connected: false,
+          error: res.error,
+          hint: res.hint,
+        });
       }
-    }, 750);
+    } catch {
+      showToast("Failed to reach backend for eSSL sync", "error");
+    } finally {
+      setSyncingIds((prev) => prev.filter((id) => id !== device.id));
+      setRefreshTick((v) => v + 1);
+    }
   };
 
   const handleSyncAll = () => {
@@ -343,18 +485,58 @@ export const BiometricPage: React.FC = () => {
                     </strong>
                   </p>
 
+                  {liveStatus && (
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                        liveStatus.connected
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 font-medium">
+                        {liveStatus.connected ? (
+                          <Wifi className="h-4 w-4 shrink-0" />
+                        ) : (
+                          <WifiOff className="h-4 w-4 shrink-0" />
+                        )}
+                        <span>
+                          {liveStatus.connected
+                            ? `Live eSSL Connected${liveStatus.latencyMs != null ? ` (${liveStatus.latencyMs}ms)` : ""}${liveStatus.serialNumber ? ` • SN: ${liveStatus.serialNumber}` : ""}${liveStatus.userCounts != null ? ` • ${liveStatus.userCounts} Users` : ""}${liveStatus.logCounts != null ? ` • ${liveStatus.logCounts.toLocaleString("en-IN")} Logs` : ""}${liveStatus.deviceTime ? ` • Clock: ${liveStatus.deviceTime}` : ""}${liveStatus.mappedEmployees != null ? ` • Mapped: ${liveStatus.mappedEmployees}` : ""}${liveStatus.unmappedIds && liveStatus.unmappedIds.length > 0 ? ` • Unmapped PINs: ${liveStatus.unmappedIds.length}` : ""}${liveStatus.pendingQueueCount ? ` • Pending Upload: ${liveStatus.pendingQueueCount}` : ""}${liveStatus.lastSyncAt ? ` • Last Agent Sync: ${formatDateTimeDDMMYYYY(liveStatus.lastSyncAt)}` : ""}${liveStatus.delayed ? " • Delayed (>5m)" : ""}`
+                            : `Not Connected: ${liveStatus.error || "Unreachable"}${liveStatus.pendingQueueCount ? ` • Queued: ${liveStatus.pendingQueueCount}` : ""}`}
+                        </span>
+                      </div>
+                      {!liveStatus.connected && liveStatus.hint && (
+                        <span className="text-[11px] opacity-90">
+                          {liveStatus.hint}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 min-[390px]:grid-cols-2 min-[480px]:grid-cols-3 gap-2 pt-1 sm:flex sm:flex-wrap">
                     <Button
                       variant="default"
                       size="sm"
                       className="min-h-[42px] px-3 text-xs min-[390px]:text-sm"
                       disabled={isSyncing}
-                      onClick={() => handleSyncDevice(dev)}
+                      onClick={() => void handleSyncDevice(dev)}
                     >
                       <RefreshCw
                         className={`h-4 w-4 shrink-0 ${isSyncing ? "animate-spin" : ""}`}
                       />
                       {t.biometric.syncAttendance}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="min-h-[42px] px-3 text-xs min-[390px]:text-sm"
+                      disabled={testingConnection}
+                      onClick={() => void handleTestLiveConnection(dev.ipAddress)}
+                    >
+                      <Wifi
+                        className={`h-4 w-4 shrink-0 ${testingConnection ? "animate-pulse" : ""}`}
+                      />
+                      Test Connection
                     </Button>
                     <Button
                       variant="outline"
@@ -383,6 +565,176 @@ export const BiometricPage: React.FC = () => {
             );
           })}
         </div>
+
+      {/* Enrolled Device Users (Mapped vs Unmapped) */}
+      <Card>
+        <CardContent className="p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-primary" />
+              <h3 className="text-base font-bold">
+                Enrolled Device Users ({deviceUsersData.summary.total})
+              </h3>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <Badge variant="success">
+                Mapped: {deviceUsersData.summary.mapped}
+              </Badge>
+              <Badge variant="warning">
+                Unmapped: {deviceUsersData.summary.unmapped}
+              </Badge>
+              {deviceUsersData.summary.inactive > 0 && (
+                <Badge variant="secondary">
+                  Inactive: {deviceUsersData.summary.inactive}
+                </Badge>
+              )}
+            </div>
+          </div>
+
+          <Tabs defaultValue="mapped">
+            <TabsList>
+              <TabsTrigger value="mapped">
+                Mapped Users ({deviceUsersData.mapped.length})
+              </TabsTrigger>
+              <TabsTrigger value="unmapped">
+                Unmapped Users ({deviceUsersData.unmapped.length})
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="mapped" className="mt-3">
+              {deviceUsersData.mapped.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-4">
+                  No mapped device users synced yet.
+                </p>
+              ) : (
+                <div className="overflow-x-auto max-h-80">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>PIN</TableHead>
+                        <TableHead>Device Name</TableHead>
+                        <TableHead>HRMS Employee</TableHead>
+                        <TableHead>Privilege</TableHead>
+                        <TableHead>Auth</TableHead>
+                        <TableHead>Status</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {deviceUsersData.mapped.map((u) => (
+                        <TableRow key={u.id}>
+                          <TableCell className="font-semibold text-primary">
+                            {u.biometricPin}
+                          </TableCell>
+                          <TableCell>
+                            {u.deviceName || (
+                              <span className="italic text-muted-foreground">
+                                Device User #{u.biometricPin}
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {u.matchedEmployeeId} — {u.employeeName || ""}
+                          </TableCell>
+                          <TableCell>
+                            {u.privilege === 14 ? "Super Admin" : "User"}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {u.hasPassword ? "Password " : ""}
+                            {u.cardNumber ? `Card:${u.cardNumber}` : ""}
+                            {!u.hasPassword && !u.cardNumber ? "Biometric" : ""}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                u.deviceStatus === "Active" ? "success" : "secondary"
+                              }
+                            >
+                              {u.deviceStatus}
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </TabsContent>
+
+            <TabsContent value="unmapped" className="mt-3">
+              {deviceUsersData.unmapped.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-4">
+                  No unmapped device users.
+                </p>
+              ) : (
+                <div className="overflow-x-auto max-h-80">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>PIN</TableHead>
+                        <TableHead>Device Name</TableHead>
+                        <TableHead>Privilege</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Link to Employee</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {deviceUsersData.unmapped.map((u) => (
+                        <TableRow key={u.id}>
+                          <TableCell className="font-semibold text-amber-600">
+                            {u.biometricPin}
+                          </TableCell>
+                          <TableCell>
+                            {u.deviceName || (
+                              <span className="italic text-muted-foreground">
+                                Device User #{u.biometricPin}
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {u.privilege === 14 ? "Super Admin" : "User"}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="warning">New / Unmapped</Badge>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <Select
+                                value={mappingSelections[u.id] || ""}
+                                onChange={(e) =>
+                                  setMappingSelections((prev) => ({
+                                    ...prev,
+                                    [u.id]: e.target.value,
+                                  }))
+                                }
+                                className="h-8 w-44 text-xs"
+                              >
+                                <option value="">Select Employee...</option>
+                                {allEmployees.map((emp) => (
+                                  <option key={emp.id} value={emp.id}>
+                                    {emp.id} — {emp.fullName}
+                                  </option>
+                                ))}
+                              </Select>
+                              <Button
+                                size="sm"
+                                className="h-8 text-xs"
+                                disabled={!mappingSelections[u.id] || mappingBusyId === u.id}
+                                onClick={() => void handleLinkDeviceUser(u.id)}
+                              >
+                                Link
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+      </Card>
 
       {/* Edit Single Device Modal (lazily loaded on open) */}
       {formOpen && (
@@ -416,6 +768,12 @@ export const BiometricPage: React.FC = () => {
               {t.biometric.logsModal.subtitle} ({logsDevice?.deviceId})
             </DialogDescription>
           </DialogHeader>
+
+          {deviceLogs.some((l) => l.punchType === "UNKNOWN") && (
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+              {deviceLogs.filter((l) => l.punchType === "UNKNOWN").length} UNKNOWN punch(es) detected — preserved in logs and excluded from attendance/wage calculations.
+            </div>
+          )}
 
           {deviceLogs.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -463,7 +821,11 @@ export const BiometricPage: React.FC = () => {
                     <TableCell>
                       <Badge
                         variant={
-                          log.punchType === "IN" ? "success" : "secondary"
+                          log.punchType === "IN"
+                            ? "success"
+                            : log.punchType === "OUT"
+                              ? "secondary"
+                              : "warning"
                         }
                       >
                         {t.biometric.logsModal.punchTypes[log.punchType] ||
@@ -492,7 +854,13 @@ export const BiometricPage: React.FC = () => {
                       {translateName(log.employeeName)} ({log.employeeId})
                     </span>
                     <Badge
-                      variant={log.punchType === "IN" ? "success" : "secondary"}
+                      variant={
+                        log.punchType === "IN"
+                          ? "success"
+                          : log.punchType === "OUT"
+                            ? "secondary"
+                            : "warning"
+                      }
                     >
                       {t.biometric.logsModal.punchTypes[log.punchType] ||
                         log.punchType}
