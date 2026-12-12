@@ -37,9 +37,14 @@ export class ApiRequestError extends Error {
 
 export function getAuthToken(): string | null {
   try {
-    return typeof localStorage !== "undefined"
-      ? localStorage.getItem("vsg_hrms_backend_jwt")
-      : null;
+    if (typeof sessionStorage !== "undefined") {
+      const sessionToken = sessionStorage.getItem("vsg_hrms_backend_jwt");
+      if (sessionToken) return sessionToken;
+    }
+    if (typeof localStorage !== "undefined") {
+      return localStorage.getItem("vsg_hrms_backend_jwt");
+    }
+    return null;
   } catch {
     return null;
   }

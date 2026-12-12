@@ -255,6 +255,9 @@ export const aiClientService = {
   logout(): void {
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     sessionStorage.removeItem(USER_STORAGE_KEY);
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
   },
 
   async verifySession(): Promise<BackendSessionUser | null> {
