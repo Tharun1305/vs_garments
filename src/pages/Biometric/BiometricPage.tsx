@@ -94,6 +94,12 @@ export const BiometricPage: React.FC = () => {
     lastSyncAt?: string | null;
     delayed?: boolean;
   } | null>(null);
+  const [apiStatus, setApiStatus] = useState<{
+    state: "checking" | "connected" | "error";
+    message?: string;
+  }>({ state: "checking" });
+  const [deviceUsersError, setDeviceUsersError] = useState<string | null>(null);
+  const [loadingUsers, setLoadingUsers] = useState<boolean>(true);
   const [deviceUsersData, setDeviceUsersData] = useState<{
     mapped: BiometricDeviceUserRow[];
     unmapped: BiometricDeviceUserRow[];
@@ -186,7 +192,15 @@ export const BiometricPage: React.FC = () => {
     setTestingConnection(true);
     try {
       const res = await biometricService.testLiveDeviceConnection(ip);
-      setLiveStatus(res);
+      setApiStatus({ state: "connected" });
+      setLiveStatus((prev) => ({
+        ...prev,
+        ...res,
+        serialNumber: res.serialNumber || prev?.serialNumber,
+        deviceTime: res.deviceTime || prev?.deviceTime,
+        userCounts: res.userCounts ?? prev?.userCounts,
+        logCounts: res.logCounts ?? prev?.logCounts,
+      }));
       if (!silent) {
         if (res.connected) {
           showToast(
@@ -197,14 +211,19 @@ export const BiometricPage: React.FC = () => {
           showToast(res.error || "eSSL device not reachable", "warning");
         }
       }
-    } catch {
-      const fallback = {
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Backend biometric API request failed";
+      setApiStatus({ state: "error", message: msg });
+      setLiveStatus((prev) => ({
+        ...prev,
         connected: false,
-        error: "Unable to reach backend biometric API",
-      };
-      setLiveStatus(fallback);
+        error: msg,
+      }));
       if (!silent) {
-        showToast(fallback.error, "error");
+        showToast(msg, "error");
       }
     } finally {
       setTestingConnection(false);
@@ -212,9 +231,15 @@ export const BiometricPage: React.FC = () => {
   };
 
   const refreshAgentStatus = async () => {
-    try {
-      const status = await biometricService.getSyncAgentStatus();
-      const tel = status.agentTelemetry;
+    setLoadingUsers(true);
+    const [statusResult, usersResult] = await Promise.allSettled([
+      biometricService.getSyncAgentStatus(),
+      biometricService.getDeviceUsers(),
+    ]);
+
+    if (statusResult.status === "fulfilled") {
+      setApiStatus({ state: "connected" });
+      const tel = statusResult.value.agentTelemetry;
       if (tel && (tel.lastAttemptAt || tel.lastSyncAt)) {
         const refTime = tel.lastSyncAt ? Date.parse(tel.lastSyncAt) : 0;
         const delayed = refTime > 0 ? Date.now() - refTime > 5 * 60 * 1000 : false;
@@ -228,18 +253,30 @@ export const BiometricPage: React.FC = () => {
           pendingQueueCount: tel.pendingQueueCount,
           lastSyncAt: tel.lastSyncAt,
           delayed,
-          error: tel.lastError || prev?.error,
+          error: tel.lastError || (tel.deviceConnected ? undefined : prev?.error),
         }));
       }
-    } catch {
-      // ignore background telemetry poll error
+    } else {
+      const err = statusResult.reason;
+      setApiStatus({
+        state: "error",
+        message: err instanceof Error ? err.message : "Failed to reach backend biometric API",
+      });
     }
-    try {
-      const usersRes = await biometricService.getDeviceUsers();
-      setDeviceUsersData(usersRes);
-    } catch {
-      // ignore if table not migrated yet
+
+    if (usersResult.status === "fulfilled") {
+      setDeviceUsersData(usersResult.value);
+      setDeviceUsersError(null);
+      setApiStatus({ state: "connected" });
+    } else {
+      const err = usersResult.reason;
+      const msg = err instanceof Error ? err.message : "Failed to load stored biometric users";
+      setDeviceUsersError(msg);
+      if (statusResult.status === "rejected") {
+        setApiStatus({ state: "error", message: msg });
+      }
     }
+    setLoadingUsers(false);
   };
 
   const handleLinkDeviceUser = async (rowId: number) => {
@@ -261,10 +298,6 @@ export const BiometricPage: React.FC = () => {
   };
 
   useEffect(() => {
-    const primary = devices[0];
-    if (primary?.ipAddress) {
-      void handleTestLiveConnection(primary.ipAddress, true);
-    }
     void refreshAgentStatus();
     const id = setInterval(() => {
       void refreshAgentStatus();
@@ -310,15 +343,22 @@ export const BiometricPage: React.FC = () => {
           unmappedIds: unmappedDeviceUserIds,
         }));
       } else {
-        showToast(res.error || "eSSL sync failed", "warning");
-        setLiveStatus({
+        showToast(res.error || "eSSL device offline from backend", "warning");
+        setApiStatus({ state: "connected" });
+        setLiveStatus((prev) => ({
+          ...prev,
           connected: false,
           error: res.error,
           hint: res.hint,
-        });
+        }));
       }
-    } catch {
-      showToast("Failed to reach backend for eSSL sync", "error");
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "Failed to reach backend for eSSL sync";
+      setApiStatus({ state: "error", message: msg });
+      showToast(msg, "error");
     } finally {
       setSyncingIds((prev) => prev.filter((id) => id !== device.id));
       setRefreshTick((v) => v + 1);
@@ -485,6 +525,31 @@ export const BiometricPage: React.FC = () => {
                     </strong>
                   </p>
 
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs">
+                    <div className="flex items-center gap-2 font-medium">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          apiStatus.state === "connected"
+                            ? "bg-emerald-500"
+                            : apiStatus.state === "error"
+                            ? "bg-destructive"
+                            : "bg-amber-500"
+                        }`}
+                      />
+                      <span>
+                        Backend API:{" "}
+                        {apiStatus.state === "connected"
+                          ? "Connected"
+                          : apiStatus.state === "error"
+                          ? `Error — ${apiStatus.message}`
+                          : "Checking..."}
+                      </span>
+                    </div>
+                    <span className="text-muted-foreground">
+                      Stored Users: {deviceUsersData.summary.total} ({deviceUsersData.summary.mapped} Mapped / {deviceUsersData.summary.unmapped} Unmapped)
+                    </span>
+                  </div>
+
                   {liveStatus && (
                     <div
                       className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
@@ -602,7 +667,21 @@ export const BiometricPage: React.FC = () => {
             </TabsList>
 
             <TabsContent value="mapped" className="mt-3">
-              {deviceUsersData.mapped.length === 0 ? (
+              {deviceUsersError && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  <span>Failed to load stored biometric users: {deviceUsersError}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void refreshAgentStatus()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              )}
+              {loadingUsers && deviceUsersData.summary.total === 0 ? (
+                <p className="text-sm text-muted-foreground">Loading stored biometric users...</p>
+              ) : deviceUsersData.mapped.length === 0 ? (
                 <p className="text-xs text-muted-foreground py-4">
                   No mapped device users synced yet.
                 </p>

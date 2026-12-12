@@ -67,6 +67,13 @@ export async function apiRequest<T>(
     } catch {
       // ignore json parse error
     }
+    if (
+      response.status === 401 &&
+      !endpoint.startsWith("/auth/login") &&
+      typeof window !== "undefined"
+    ) {
+      window.dispatchEvent(new CustomEvent("vsg-auth-expired"));
+    }
     throw new ApiRequestError(response.status, errMsg);
   }
 

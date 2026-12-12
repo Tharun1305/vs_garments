@@ -43,6 +43,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, []);
 
+  useEffect(() => {
+    const onExpired = () => {
+      aiClientService.logout();
+      setIsSignedOut(true);
+    };
+    window.addEventListener("vsg-auth-expired", onExpired);
+    return () => window.removeEventListener("vsg-auth-expired", onExpired);
+  }, []);
+
   const signIn = useCallback(async (username: string, password: string) => {
     const cleanUser = username.trim();
     await aiClientService.login(cleanUser, password);
