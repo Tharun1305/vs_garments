@@ -53,10 +53,12 @@ export interface EsslAttendanceLog {
 export function mapVerifyMode(state: number): EsslVerifyMode {
   switch (state) {
     case 0:
+    case 3:
       return "Password";
     case 1:
       return "Fingerprint";
     case 2:
+    case 4:
       return "Card";
     case 15:
       return "Face";

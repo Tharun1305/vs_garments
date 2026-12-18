@@ -318,6 +318,23 @@ export async function mapDeviceUserToEmployee(
   }
 }
 
+export async function recalculateEmployeeAttendance(employeeId: string): Promise<number> {
+  const pool = db.getPool();
+  if (!pool) throw new Error("POSTGRES_UNAVAILABLE");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const days = await recalculateEmployeeAttendanceInTx(client, employeeId);
+    await client.query("COMMIT");
+    return days;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 async function recalculateEmployeeAttendanceInTx(
   client: import("pg").PoolClient,
   employeeId: string

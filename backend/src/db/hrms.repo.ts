@@ -10,7 +10,12 @@ function requirePool() {
 
 function toIsoDate(val: unknown): string {
   if (!val) return "";
-  if (val instanceof Date) return val.toISOString().slice(0, 10);
+  if (val instanceof Date) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, "0");
+    const d = String(val.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
   return String(val).slice(0, 10);
 }
 
@@ -347,7 +352,7 @@ export const attendanceRepo = {
     }
     const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
     const res = await pool.query(
-      `SELECT * FROM attendance_wages ${where} ORDER BY work_date DESC, employee_id ASC`,
+      `SELECT *, TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date FROM attendance_wages ${where} ORDER BY work_date DESC, employee_id ASC`,
       params
     );
     return res.rows.map(mapAttendanceRow);

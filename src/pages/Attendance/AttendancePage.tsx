@@ -35,6 +35,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useToast } from "@/hooks/useToast";
 import { attendanceService } from "@/services/attendanceService";
 import { employeeService } from "@/services/employeeService";
+import { hrmsHydrationService } from "@/services/hrmsHydrationService";
 import type { AttendanceRecord, Employee } from "@/types";
 import { cn } from "@/utils/cn";
 import {
@@ -292,6 +293,15 @@ export const AttendancePage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [visibleLimit, setVisibleLimit] = useState(ATT_BATCH_SIZE);
   const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      void hrmsHydrationService.hydrateFromBackend().then((ok) => {
+        if (ok) setRefreshTick((v) => v + 1);
+      });
+    }, 30000);
+    return () => clearInterval(id);
+  }, []);
 
   // Calendar month/year state
   const [calMonth, setCalMonth] = useState(() => new Date().getMonth() + 1);
