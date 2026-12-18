@@ -622,8 +622,8 @@ export async function fetchAllFromEsslDevice(
   const client = new EsslTcpClient(host, port, commKey);
   try {
     await client.connect();
+    const users = await client.getUsers();
     const info = await client.getInfo();
-    const users = info.userCounts > 0 ? await client.getUsers() : [];
     const attendances = info.logCounts > 0 ? await client.getAttendances() : [];
     return { info, users, attendances };
   } finally {
