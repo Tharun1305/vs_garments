@@ -151,6 +151,7 @@ export async function mapRawPunchesToEmployees(punches) {
         if (emp.biometric_id)
             lookup.set(emp.biometric_id.toUpperCase(), emp.id);
     }
+    const seenPunchKeys = new Set();
     const mapped = [];
     const unmappedPunches = [];
     const unmappedSet = new Set();
@@ -162,7 +163,12 @@ export async function mapRawPunchesToEmployees(punches) {
                 ? lookup.get(`BIO-${1000 + Number(raw)}`)
                 : undefined);
         if (empId) {
-            mapped.push({ ...p, employeeId: empId });
+            const sec = String(p.second ?? 0).padStart(2, "0");
+            const dedupKey = `${empId}::${p.workDate}::${p.time.slice(0, 5)}:${sec}`;
+            if (seenPunchKeys.has(dedupKey))
+                continue;
+            seenPunchKeys.add(dedupKey);
+            mapped.push({ ...p, employeeId: empId, rawPin: raw });
         }
         else {
             unmappedSet.add(raw);
@@ -204,9 +210,15 @@ export async function processAndStoreEsslPunches(punches, deviceId = "ESSL-VSG-0
                     pType = (prior.rows[0]?.cnt || 0) === 0 ? "IN" : "OUT";
                 }
                 p.punchType = pType;
+                const bioId = ("rawPin" in p && typeof p.rawPin === "string" && p.rawPin) ? p.rawPin : p.employeeId;
+                const dupCheck = await client.query(`SELECT id FROM biometric_punch_logs WHERE employee_id = $1 AND punch_time = $2::timestamptz LIMIT 1`, [p.employeeId, punchTime]);
+                if (dupCheck.rows.length > 0) {
+                    duplicated++;
+                    continue;
+                }
                 const ins = await client.query(`INSERT INTO biometric_punch_logs (device_id, employee_id, biometric_id, punch_time, punch_type, verify_mode)
-           VALUES ($1, $2, $2, $3::timestamptz, $4, $5)
-           ON CONFLICT (device_id, employee_id, punch_time) DO NOTHING`, [deviceId, p.employeeId, punchTime, pType, vMode]);
+           VALUES ($1, $2, $3, $4::timestamptz, $5, $6)
+           ON CONFLICT (device_id, employee_id, punch_time) DO NOTHING`, [deviceId, p.employeeId, bioId, punchTime, pType, vMode]);
                 if ((ins.rowCount || 0) > 0)
                     persisted++;
                 else
@@ -247,7 +259,8 @@ export async function processAndStoreEsslPunches(punches, deviceId = "ESSL-VSG-0
            FROM biometric_punch_logs
            WHERE employee_id = ANY($1::text[])
              AND punch_type IN ('IN', 'OUT')
-             AND TO_CHAR(punch_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') = ANY($2::text[])`, [affectedEmps, affectedDates]);
+             AND TO_CHAR(punch_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') = ANY($2::text[])
+           ORDER BY punch_time ASC`, [affectedEmps, affectedDates]);
                 const affectedKeys = new Set(mapped
                     .filter((p) => p.punchType !== "UNKNOWN")
                     .map((p) => `${p.employeeId}::${p.workDate}`));

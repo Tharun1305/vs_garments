@@ -381,7 +381,7 @@ export function calculateDailyWagesFromPunches(punches, rules = DEFAULT_SHIFT_WA
         const latest = sorted[sorted.length - 1] || "";
         const inMins = parseTimeToMinutes(checkIn);
         const outMins = parseTimeToMinutes(latest);
-        const checkOut = inMins !== null && outMins !== null && outMins - inMins >= 15
+        const checkOut = inMins !== null && outMins !== null && outMins > inMins
             ? latest
             : "";
         const wage = calculateShiftWage(checkIn, checkOut, "Present", rules, {

@@ -34,10 +34,9 @@ assert.equal(parsed[1].inOutState, 255);
 assert.equal(parsed[2].punchType, "IN");
 assert.equal(parsed[3].punchType, "OUT");
 assert.equal(parsed[4].punchType, "UNKNOWN");
-// 7-8. Single punch leaves Check-Out pending; multiple punches (>=15m) pair earliest->latest; <15m does not invent Check-Out
+// 7-8. Single punch leaves Check-Out pending; two genuine punches (even close together) pair earliest->latest
 const singleDay = calculateDailyWagesFromPunches([
     { employeeId: "VSG116", workDate: "2026-12-18", time: "16:38", punchType: "IN" },
-    { employeeId: "VSG116", workDate: "2026-12-18", time: "16:41", punchType: "OUT" },
 ]);
 assert.equal(singleDay.length, 1);
 assert.equal(singleDay[0].checkIn, "16:38");
@@ -101,10 +100,37 @@ try {
     const committed = commitBatchToState(queuedState, selected);
     assert.equal(committed.pendingQueue.length, 0);
     assert.equal(committed.cutoffTimestamp, "2026-12-18 16:19:30");
-    // Unmapped PIN returns null
+    // Unmapped PIN returns null; Sarasha PIN 101 maps to VSG101
     assert.equal(matchEmployeeByPin("999", [{ id: "VSG116", rNo: 116, biometricId: "116" }]), null);
     assert.equal(matchEmployeeByPin("116", [{ id: "VSG116", rNo: 116, biometricId: "116" }]), "VSG116");
-    console.log("ALL ESSL ATTENDANCE PIPELINE TESTS PASSED (25/25 assertions)");
+    assert.equal(matchEmployeeByPin("101", [{ id: "VSG101", rNo: 101, biometricId: "101" }]), "VSG101");
+    // Same record after commit & restart is deduplicated (0 new)
+    const dupAfterCommit = selectIncrementalPunches(selected, committed, 1440);
+    assert.equal(dupAfterCommit.length, 0);
+    // Two genuinely separate punches 2 minutes apart (e.g. 18:29:34 and 18:31:34) are BOTH selected and produce IN + OUT
+    const closePunches = [
+        { userSn: 16, deviceUserId: "103", workDate: "2026-12-18", time: "18:29", second: 34, punchType: "UNKNOWN", verifyMode: "Face", inOutState: 255 },
+        { userSn: 17, deviceUserId: "103", workDate: "2026-12-18", time: "18:31", second: 34, punchType: "UNKNOWN", verifyMode: "Face", inOutState: 255 },
+    ];
+    const closeSelected = selectIncrementalPunches(closePunches, committed, 1440);
+    assert.equal(closeSelected.length, 2);
+    const closeCalc = calculateDailyWagesFromPunches(closeSelected.map((p, idx) => ({
+        ...p,
+        employeeId: "VSG103",
+        punchType: idx === 0 ? "IN" : "OUT",
+    })));
+    assert.equal(closeCalc[0].checkIn, "18:29");
+    assert.equal(closeCalc[0].checkOut, "18:31");
+    assert.equal(closeCalc[0].missingPunch, false);
+    // IST date-boundary: 23:55 on 2026-12-18 vs 00:05 on 2026-12-19 stay separate workDates
+    const midnightCalc = calculateDailyWagesFromPunches([
+        { employeeId: "VSG101", workDate: "2026-12-18", time: "23:55", punchType: "IN" },
+        { employeeId: "VSG101", workDate: "2026-12-19", time: "00:05", punchType: "OUT" },
+    ]);
+    assert.equal(midnightCalc.length, 2);
+    assert.equal(midnightCalc[0].workDate, "2026-12-18");
+    assert.equal(midnightCalc[1].workDate, "2026-12-19");
+    console.log("ALL ESSL ATTENDANCE PIPELINE TESTS PASSED (34/34 assertions)");
 }
 finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

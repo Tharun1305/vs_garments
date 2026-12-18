@@ -359,6 +359,7 @@ export class EsslTcpClient {
             }
         }
         await this.exec(CMD_FREE_DATA).catch(() => undefined);
+        this.packetQueue.length = 0;
         return Buffer.concat(chunks);
     }
     async getSerialNumber() {
@@ -486,9 +487,9 @@ export async function fetchAllFromEsslDevice(host = "192.168.1.201", port = 4370
     const client = new EsslTcpClient(host, port, commKey);
     try {
         await client.connect();
-        const users = await client.getUsers();
         const info = await client.getInfo();
-        const attendances = info.logCounts > 0 ? await client.getAttendances() : [];
+        const users = await client.getUsers();
+        const attendances = await client.getAttendances();
         return { info, users, attendances };
     }
     finally {

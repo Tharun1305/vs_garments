@@ -144,6 +144,9 @@ async function runCycle(host, port, commKey, renderBase) {
         fetchedUsers = users;
         usersReadOk = users.length > 0;
         const newOnes = selectIncrementalPunches(attendances, state, 1440);
+        if (!state.lastSyncAt || newOnes.length > 0) {
+            console.log(`[Agent] Device read ok: serial=${serialNumber || "unknown"}, users=${users.length}, logs=${attendances.length}, new=${newOnes.length}`);
+        }
         if (newOnes.length > 0) {
             state = {
                 ...state,
@@ -285,6 +288,7 @@ async function main() {
     const renderBase = (process.env.RENDER_BACKEND_URL || "https://vs-garments-backend.onrender.com").replace(/\/+$/, "");
     console.log(`[Agent] Starting VS Garments eSSL Sync Agent (${host}:${port} -> ${renderBase}, interval=${pollMs / 1000}s)`);
     let stopping = false;
+    let cycleInFlight = false;
     const stop = () => {
         stopping = true;
         releaseLock();
@@ -293,7 +297,15 @@ async function main() {
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
     while (!stopping) {
-        await runCycle(host, port, commKey, renderBase);
+        if (!cycleInFlight) {
+            cycleInFlight = true;
+            try {
+                await runCycle(host, port, commKey, renderBase);
+            }
+            finally {
+                cycleInFlight = false;
+            }
+        }
         if (!stopping) {
             await new Promise((r) => setTimeout(r, pollMs));
         }
