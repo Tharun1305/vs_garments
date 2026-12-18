@@ -168,4 +168,30 @@ const rawParsed = parseEsslRawText("104,2026-12-18 09:15:00,UNKNOWN,Face,255");
 assert.equal(rawParsed[0].inOutState, 255);
 assert.equal(rawParsed[0].verifyMode, "Face");
 
-console.log("ALL EMPLOYEE SHIFT SALARY TESTS PASSED (28/28 assertions)");
+// Attendance Only employee (e.g. Sumithra): records late status & missing punch, zero wage, not pending verification
+const attOnlyOnTime = calculateShiftWage("09:10", "18:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeSalary: { attendanceOnly: true, shiftAssignment: null, shift1Salary: null, shift2Salary: null },
+});
+assert.equal(attOnlyOnTime.dailyWage, 0);
+assert.equal(attOnlyOnTime.shift1Pay, 0);
+assert.equal(attOnlyOnTime.shift2Pay, 0);
+assert.equal(attOnlyOnTime.pendingVerification, false);
+assert.equal(attOnlyOnTime.isLate, false);
+
+const attOnlyLate = calculateShiftWage("09:35", "18:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeSalary: { attendanceOnly: true, shiftAssignment: null, shift1Salary: null, shift2Salary: null },
+});
+assert.equal(attOnlyLate.dailyWage, 0);
+assert.equal(attOnlyLate.isLate, true);
+assert.equal(attOnlyLate.lateMinutes, 15);
+assert.equal(attOnlyLate.pendingVerification, false);
+
+// Decimal salary amounts supported cleanly
+const decimalSal = calculateShiftWage("09:15", "20:35", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeSalary: { shiftAssignment: "BOTH", shift1Salary: 425.5, shift2Salary: 350.25 },
+});
+assert.equal(decimalSal.shift1Pay, 425.5);
+assert.equal(decimalSal.shift2Pay, 350.25);
+assert.equal(decimalSal.dailyWage, 775.75);
+
+console.log("ALL EMPLOYEE SHIFT SALARY TESTS PASSED (40/40 assertions)");

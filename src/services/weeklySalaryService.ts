@@ -35,7 +35,9 @@ export function buildWeeklySalaryReport(
     }
   }
 
-  const activeEmployees = employees.filter((e) => e.status === "Active");
+  const activeEmployees = employees.filter(
+    (e) => e.status === "Active" && !e.attendanceOnly
+  );
   let totalPayable = 0;
   let totalDayShifts = 0;
   let totalFullDays = 0;

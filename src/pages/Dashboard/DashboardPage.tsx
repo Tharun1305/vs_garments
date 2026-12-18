@@ -109,16 +109,18 @@ export const DashboardPage: React.FC = () => {
     const primaryDevice = devices[0] || null;
     const weeklyData = weeklySalaryService.syncAndGetAll();
 
+    const empMap = new Map(employees.map((e) => [e.id, e]));
+
     let todayPayable = 0;
     let dayShiftCount = 0;
     let fullDayCount = 0;
     for (const r of todayAttendance) {
-      todayPayable += r.dailyWage || 0;
+      if (!empMap.get(r.employeeId)?.attendanceOnly) {
+        todayPayable += r.dailyWage || 0;
+      }
       if (r.shiftBreakdown === "Both") fullDayCount += 1;
       else if (r.shiftBreakdown === "Shift 1") dayShiftCount += 1;
     }
-
-    const empMap = new Map(employees.map((e) => [e.id, e]));
 
     const dateCounts = new Map<
       string,

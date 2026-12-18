@@ -242,7 +242,9 @@ export const ReportsPage: React.FC = () => {
       else if (r.shiftBreakdown === "Shift 2") stats.shift2Days += 1;
       else if (r.shiftBreakdown === "Both") stats.bothShiftsDays += 1;
       if (r.missingPunch) stats.missingPunches += 1;
-      stats.totalPayable += r.dailyWage || 0;
+      if (!empMap.get(r.employeeId)?.attendanceOnly) {
+        stats.totalPayable += r.dailyWage || 0;
+      }
       stats.overtime += r.overtimeHours;
     }
 
@@ -318,7 +320,9 @@ export const ReportsPage: React.FC = () => {
       for (const r of attendanceFiltered) {
         wh += r.workingHours;
         ot += r.overtimeHours;
-        pay += r.dailyWage || 0;
+        if (!empMap.get(r.employeeId)?.attendanceOnly) {
+          pay += r.dailyWage || 0;
+        }
         if (r.missingPunch) miss += 1;
       }
       return {
@@ -360,15 +364,17 @@ export const ReportsPage: React.FC = () => {
           t.reports.summary.missingPunches,
           t.reports.summary.totalSalary,
         ],
-        monthlySummaryRows.map((row) => [
-          row.employee.id,
-          translateName(row.employee.fullName, row.employee.fullNameTa),
-          row.shift1Days,
-          row.shift2Days,
-          row.bothShiftsDays,
-          row.missingPunches,
-          row.totalPayable,
-        ])
+        monthlySummaryRows
+          .filter((row) => !row.employee.attendanceOnly)
+          .map((row) => [
+            row.employee.id,
+            translateName(row.employee.fullName, row.employee.fullNameTa),
+            row.shift1Days,
+            row.shift2Days,
+            row.bothShiftsDays,
+            row.missingPunches,
+            row.totalPayable,
+          ])
       );
       return;
     }
@@ -418,7 +424,9 @@ export const ReportsPage: React.FC = () => {
           rec.checkIn,
           rec.checkOut,
           rec.workingHours,
-          `${t.attendance.shifts[rec.shiftBreakdown || "None"]} (₹${rec.dailyWage || 0})`,
+          emp?.attendanceOnly
+            ? "Attendance Only — Wage Not Applicable"
+            : `${t.attendance.shifts[rec.shiftBreakdown || "None"]} (₹${rec.dailyWage || 0})`,
           rec.status,
           rec.source,
         ];

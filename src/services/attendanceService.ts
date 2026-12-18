@@ -188,8 +188,8 @@ export const attendanceService = {
     workDate: string,
     manualWage: number,
     reason?: string
-  ): Promise<AttendanceRecord> {
-    const updated = await apiRequest<AttendanceRecord>(
+  ): Promise<AttendanceRecord & { finalizedPayrollLocked?: boolean }> {
+    const updated = await apiRequest<AttendanceRecord & { finalizedPayrollLocked?: boolean }>(
       `/attendance/${encodeURIComponent(employeeId)}/${encodeURIComponent(workDate)}/manual-wage`,
       {
         method: "PATCH",

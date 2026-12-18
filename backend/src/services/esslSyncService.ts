@@ -26,12 +26,14 @@ export async function loadEmployeeSalaryMap(
     shift1_salary: string | number | null;
     shift2_salary: string | number | null;
     salary_effective_date: string | null;
+    attendance_only: boolean | null;
   }>(
     `SELECT id,
             shift_assignment,
             shift1_salary,
             shift2_salary,
-            TO_CHAR(salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date
+            TO_CHAR(salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date,
+            COALESCE(attendance_only, FALSE) AS attendance_only
      FROM employees
      WHERE id = ANY($1::text[])`,
     [employeeIds]
@@ -42,6 +44,7 @@ export async function loadEmployeeSalaryMap(
       shift1Salary: r.shift1_salary != null ? Number(r.shift1_salary) : null,
       shift2Salary: r.shift2_salary != null ? Number(r.shift2_salary) : null,
       salaryEffectiveDate: r.salary_effective_date ?? null,
+      attendanceOnly: Boolean(r.attendance_only),
     });
   }
   return map;

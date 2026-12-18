@@ -41,6 +41,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   const { showToast } = useToast();
   const settings = settingsService.get();
   const [photoPreview, setPhotoPreview] = useState<string>("");
+  const [attendanceOnly, setAttendanceOnly] = useState(false);
   const [shiftAssignment, setShiftAssignment] = useState<
     "" | "SHIFT_1" | "SHIFT_2" | "BOTH"
   >("");
@@ -123,6 +124,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           "General Shift (09:00 - 18:00)",
       });
       setPhotoPreview(employee.photo || "");
+      setAttendanceOnly(Boolean(employee.attendanceOnly));
       setShiftAssignment(employee.shiftAssignment || "");
       setShift1SalaryInput(
         employee.shift1Salary != null ? String(employee.shift1Salary) : ""
@@ -146,6 +148,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           settings.working.shifts[0]?.name || "General Shift (09:00 - 18:00)",
       });
       setPhotoPreview("");
+      setAttendanceOnly(false);
       setShiftAssignment("");
       setShift1SalaryInput("");
       setShift2SalaryInput("");
@@ -177,13 +180,24 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
     try {
       setSalaryValidationError(null);
       let salaryPayload: {
-        shiftAssignment: "SHIFT_1" | "SHIFT_2" | "BOTH";
+        attendanceOnly?: boolean;
+        shiftAssignment: "SHIFT_1" | "SHIFT_2" | "BOTH" | null;
         shift1Salary: number | null;
         shift2Salary: number | null;
         salaryEffectiveDate: string;
       } | null = null;
 
-      if (shiftAssignment) {
+      if (attendanceOnly) {
+        salaryPayload = {
+          attendanceOnly: true,
+          shiftAssignment: null,
+          shift1Salary: null,
+          shift2Salary: null,
+          salaryEffectiveDate: /^\d{4}-\d{2}-\d{2}$/.test(salaryEffectiveDate)
+            ? salaryEffectiveDate
+            : getTodayISO(),
+        };
+      } else if (shiftAssignment || employee?.attendanceOnly) {
         const parseAmt = (raw: string): number | null => {
           const trimmed = raw.trim();
           if (!trimmed) return null;
@@ -195,6 +209,10 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
         const s2 = parseAmt(shift2SalaryInput);
         if (Number.isNaN(s1) || Number.isNaN(s2)) {
           setSalaryValidationError("Salary amounts must be valid non-negative numbers.");
+          return;
+        }
+        if (!shiftAssignment) {
+          setSalaryValidationError("Select a shift assignment.");
           return;
         }
         if (shiftAssignment === "SHIFT_1" && s1 === null) {
@@ -214,6 +232,7 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           return;
         }
         salaryPayload = {
+          attendanceOnly: false,
           shiftAssignment,
           shift1Salary: shiftAssignment === "SHIFT_2" ? null : s1,
           shift2Salary: shiftAssignment === "SHIFT_1" ? null : s2,
@@ -449,70 +468,93 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 <h5 className="text-xs sm:text-sm font-semibold text-foreground">
                   Employee-Wise Shift Salary Settings (₹)
                 </h5>
-                {shiftAssignment && (
-                  <span className="text-xs font-semibold text-primary">
-                    Daily Total:{" "}
-                    ₹{(
-                      (shiftAssignment !== "SHIFT_2" ? Number(shift1SalaryInput || 0) : 0) +
-                      (shiftAssignment !== "SHIFT_1" ? Number(shift2SalaryInput || 0) : 0)
-                    ).toLocaleString("en-IN")}
+                {attendanceOnly ? (
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    Attendance Only — Wage Not Applicable
                   </span>
+                ) : (
+                  shiftAssignment && (
+                    <span className="text-xs font-semibold text-primary">
+                      Daily Total:{" "}
+                      ₹{(
+                        (shiftAssignment !== "SHIFT_2" ? Number(shift1SalaryInput || 0) : 0) +
+                        (shiftAssignment !== "SHIFT_1" ? Number(shift2SalaryInput || 0) : 0)
+                      ).toLocaleString("en-IN")}
+                    </span>
+                  )
                 )}
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="emp-shift-assignment">Shift Assignment</Label>
-                  <Select
-                    id="emp-shift-assignment"
-                    value={shiftAssignment}
-                    onChange={(e) =>
-                      setShiftAssignment(
-                        e.target.value as "" | "SHIFT_1" | "SHIFT_2" | "BOTH"
-                      )
-                    }
-                  >
-                    <option value="">Pending Salary Setup</option>
-                    <option value="SHIFT_1">Shift 1 Only (09:20–17:50)</option>
-                    <option value="SHIFT_2">Shift 2 Only (17:30–20:30)</option>
-                    <option value="BOTH">Both Shifts (09:20–20:30)</option>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="emp-s1-salary">Shift 1 Salary (₹)</Label>
-                  <Input
-                    id="emp-s1-salary"
-                    type="number"
-                    min="0"
-                    step="1"
-                    placeholder="e.g. 420"
-                    disabled={shiftAssignment === "SHIFT_2"}
-                    value={shift1SalaryInput}
-                    onChange={(e) => setShift1SalaryInput(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="emp-s2-salary">Shift 2 Salary (₹)</Label>
-                  <Input
-                    id="emp-s2-salary"
-                    type="number"
-                    min="0"
-                    step="1"
-                    placeholder="e.g. 550"
-                    disabled={shiftAssignment === "SHIFT_1"}
-                    value={shift2SalaryInput}
-                    onChange={(e) => setShift2SalaryInput(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="emp-salary-effective">Effective Date</Label>
-                  <Input
-                    id="emp-salary-effective"
-                    type="date"
-                    value={salaryEffectiveDate}
-                    onChange={(e) => setSalaryEffectiveDate(e.target.value)}
-                  />
-                </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="emp-wage-mode">Wage Eligibility</Label>
+                <Select
+                  id="emp-wage-mode"
+                  value={attendanceOnly ? "ATTENDANCE_ONLY" : "SALARY_ELIGIBLE"}
+                  onChange={(e) =>
+                    setAttendanceOnly(e.target.value === "ATTENDANCE_ONLY")
+                  }
+                >
+                  <option value="SALARY_ELIGIBLE">Salary Eligible</option>
+                  <option value="ATTENDANCE_ONLY">
+                    Attendance Only — Wage Not Applicable
+                  </option>
+                </Select>
               </div>
+              {!attendanceOnly && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="emp-shift-assignment">Shift Assignment</Label>
+                    <Select
+                      id="emp-shift-assignment"
+                      value={shiftAssignment}
+                      onChange={(e) =>
+                        setShiftAssignment(
+                          e.target.value as "" | "SHIFT_1" | "SHIFT_2" | "BOTH"
+                        )
+                      }
+                    >
+                      <option value="">Pending Salary Setup</option>
+                      <option value="SHIFT_1">Shift 1 Only (09:20–17:50)</option>
+                      <option value="SHIFT_2">Shift 2 Only (17:30–20:30)</option>
+                      <option value="BOTH">Both Shifts (09:20–20:30)</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="emp-s1-salary">Shift 1 Salary (₹)</Label>
+                    <Input
+                      id="emp-s1-salary"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="e.g. 420"
+                      disabled={shiftAssignment === "SHIFT_2"}
+                      value={shift1SalaryInput}
+                      onChange={(e) => setShift1SalaryInput(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="emp-s2-salary">Shift 2 Salary (₹)</Label>
+                    <Input
+                      id="emp-s2-salary"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="e.g. 550"
+                      disabled={shiftAssignment === "SHIFT_1"}
+                      value={shift2SalaryInput}
+                      onChange={(e) => setShift2SalaryInput(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="emp-salary-effective">Effective Date</Label>
+                    <Input
+                      id="emp-salary-effective"
+                      type="date"
+                      value={salaryEffectiveDate}
+                      onChange={(e) => setSalaryEffectiveDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
               {salaryValidationError && (
                 <p className="text-xs font-medium text-destructive">
                   {salaryValidationError}

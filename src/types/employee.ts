@@ -32,4 +32,5 @@ export interface Employee {
   shift2Salary?: number | null;
   salaryEffectiveDate?: string | null;
   salaryConfigured?: boolean;
+  attendanceOnly?: boolean;
 }

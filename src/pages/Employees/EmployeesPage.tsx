@@ -106,23 +106,31 @@ const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
       </TableCell>
       <TableCell className="whitespace-nowrap">{emp.phone}</TableCell>
       <TableCell className="whitespace-nowrap">
-        <div className="font-semibold text-[#3478F6]">
-          {formatCurrencyINR(earnedWage)}
-        </div>
-        {emp.mappingStatus === "Mapped" && (
-          emp.salaryConfigured ? (
-            <div className="text-[11px] text-muted-foreground">
-              {emp.shiftAssignment === "BOTH"
-                ? `Both (₹${emp.shift1Salary ?? 0} + ₹${emp.shift2Salary ?? 0})`
-                : emp.shiftAssignment === "SHIFT_1"
-                  ? `Shift 1 (₹${emp.shift1Salary ?? 0})`
-                  : `Shift 2 (₹${emp.shift2Salary ?? 0})`}
+        {emp.attendanceOnly ? (
+          <Badge variant="outline" className="text-[10px] text-muted-foreground">
+            Attendance Only — Wage Not Applicable
+          </Badge>
+        ) : (
+          <>
+            <div className="font-semibold text-[#3478F6]">
+              {formatCurrencyINR(earnedWage)}
             </div>
-          ) : (
-            <Badge variant="warning" className="mt-0.5 text-[10px]">
-              Pending Salary Setup
-            </Badge>
-          )
+            {emp.mappingStatus === "Mapped" && (
+              emp.salaryConfigured ? (
+                <div className="text-[11px] text-muted-foreground">
+                  {emp.shiftAssignment === "BOTH"
+                    ? `Both (₹${emp.shift1Salary ?? 0} + ₹${emp.shift2Salary ?? 0})`
+                    : emp.shiftAssignment === "SHIFT_1"
+                      ? `Shift 1 (₹${emp.shift1Salary ?? 0})`
+                      : `Shift 2 (₹${emp.shift2Salary ?? 0})`}
+                </div>
+              ) : (
+                <Badge variant="warning" className="mt-0.5 text-[10px]">
+                  Pending Salary Setup
+                </Badge>
+              )
+            )}
+          </>
         )}
       </TableCell>
       <TableCell>

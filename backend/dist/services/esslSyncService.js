@@ -9,7 +9,8 @@ export async function loadEmployeeSalaryMap(client, employeeIds) {
             shift_assignment,
             shift1_salary,
             shift2_salary,
-            TO_CHAR(salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date
+            TO_CHAR(salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date,
+            COALESCE(attendance_only, FALSE) AS attendance_only
      FROM employees
      WHERE id = ANY($1::text[])`, [employeeIds]);
     for (const r of res.rows) {
@@ -18,6 +19,7 @@ export async function loadEmployeeSalaryMap(client, employeeIds) {
             shift1Salary: r.shift1_salary != null ? Number(r.shift1_salary) : null,
             shift2Salary: r.shift2_salary != null ? Number(r.shift2_salary) : null,
             salaryEffectiveDate: r.salary_effective_date ?? null,
+            attendanceOnly: Boolean(r.attendance_only),
         });
     }
     return map;

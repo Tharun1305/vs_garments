@@ -190,7 +190,8 @@ hrmsRouter.post("/employees", async (req, res, next) => {
     }
 });
 const salarySettingsSchema = z.object({
-    shiftAssignment: z.enum(["SHIFT_1", "SHIFT_2", "BOTH"]),
+    attendanceOnly: z.boolean().optional(),
+    shiftAssignment: z.enum(["SHIFT_1", "SHIFT_2", "BOTH"]).nullable(),
     shift1Salary: z.number().finite().min(0).nullable(),
     shift2Salary: z.number().finite().min(0).nullable(),
     salaryEffectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -202,15 +203,18 @@ hrmsRouter.patch("/employees/:id/salary", async (req, res, next) => {
             res.status(400).json({ error: "Invalid salary configuration", details: parsed.error.flatten() });
             return;
         }
-        const { shiftAssignment, shift1Salary, shift2Salary, salaryEffectiveDate } = parsed.data;
-        if ((shiftAssignment === "SHIFT_1" && shift1Salary === null) ||
-            (shiftAssignment === "SHIFT_2" && shift2Salary === null) ||
-            (shiftAssignment === "BOTH" && (shift1Salary === null || shift2Salary === null))) {
-            res.status(400).json({ error: "Required shift salary amount must be provided for the selected shift assignment" });
-            return;
+        const { attendanceOnly, shiftAssignment, shift1Salary, shift2Salary, salaryEffectiveDate } = parsed.data;
+        if (!attendanceOnly) {
+            if (!shiftAssignment ||
+                (shiftAssignment === "SHIFT_1" && shift1Salary === null) ||
+                (shiftAssignment === "SHIFT_2" && shift2Salary === null) ||
+                (shiftAssignment === "BOTH" && (shift1Salary === null || shift2Salary === null))) {
+                res.status(400).json({ error: "Required shift salary amount must be provided for the selected shift assignment" });
+                return;
+            }
         }
         const actor = req.user?.username || "admin";
-        const result = await employeesRepo.updateSalary(String(req.params.id), { shiftAssignment, shift1Salary, shift2Salary, salaryEffectiveDate }, actor);
+        const result = await employeesRepo.updateSalary(String(req.params.id), { attendanceOnly: Boolean(attendanceOnly), shiftAssignment, shift1Salary, shift2Salary, salaryEffectiveDate }, actor);
         if (!result) {
             res.status(404).json({ error: "Employee not found" });
             return;
@@ -221,6 +225,8 @@ hrmsRouter.patch("/employees/:id/salary", async (req, res, next) => {
             entityType: "employee",
             entityId: result.updated.id,
             details: {
+                oldAttendanceOnly: Boolean(result.previous.attendanceOnly),
+                newAttendanceOnly: Boolean(result.updated.attendanceOnly),
                 oldShiftAssignment: result.previous.shiftAssignment ?? null,
                 oldShift1Salary: result.previous.shift1Salary ?? null,
                 oldShift2Salary: result.previous.shift2Salary ?? null,
@@ -400,6 +406,10 @@ hrmsRouter.patch("/attendance/:employeeId/:workDate/manual-wage", async (req, re
             res.status(404).json({ error: "Attendance record not found" });
             return;
         }
+        if ("attendanceOnlyBlocked" in result && result.attendanceOnlyBlocked) {
+            res.status(400).json({ error: "Attendance Only — Wage Not Applicable for this employee" });
+            return;
+        }
         await logAudit({
             actor,
             action: "MANUAL_WAGE_CORRECTION",
@@ -411,10 +421,14 @@ hrmsRouter.patch("/attendance/:employeeId/:workDate/manual-wage", async (req, re
                 autoCalculatedWage: result.updated.autoCalculatedWage ?? 0,
                 oldPayableWage: result.previous.dailyWage,
                 newPayableWage: result.updated.dailyWage,
+                finalizedPayrollLocked: result.finalizedPayrollLocked,
                 reason: parsed.data.reason || null,
             },
         });
-        res.json(result.updated);
+        res.json({
+            ...result.updated,
+            finalizedPayrollLocked: result.finalizedPayrollLocked,
+        });
     }
     catch (err) {
         if (handlePgError(err, res))

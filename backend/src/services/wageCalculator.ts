@@ -42,6 +42,7 @@ export interface EmployeeSalaryConfig {
   shift1Salary: number | null;
   shift2Salary: number | null;
   salaryEffectiveDate?: string | null;
+  attendanceOnly?: boolean;
 }
 
 export interface WageCalculationOutput {
@@ -136,6 +137,31 @@ export function calculateShiftWage(
 
   // Employee-specific shift & salary mode (when employeeSalary is supplied)
   if (empSal !== undefined) {
+    const S1_MAX_IN = 9 * 60 + 20;
+    const S1_MIN_OUT = 17 * 60 + 50;
+    const S2_MIN_IN = 17 * 60 + 30;
+    const S2_MIN_OUT = 20 * 60 + 30;
+
+    if (empSal.attendanceOnly) {
+      const checkMorningLate = empSal.shiftAssignment !== "SHIFT_2";
+      const lateForMorning =
+        checkMorningLate && inMins !== null && inMins > S1_MAX_IN;
+      return {
+        shift1Completed: false,
+        shift2Completed: false,
+        shift1Pay: 0,
+        shift2Pay: 0,
+        dailyWage: 0,
+        shiftBreakdown: "None",
+        missingPunch: hasMissing,
+        pendingVerification: false,
+        verificationStatus: "Verified",
+        assignedShift: empSal.shiftAssignment ?? null,
+        isLate: lateForMorning,
+        lateMinutes: lateForMorning && inMins !== null ? inMins - S1_MAX_IN : 0,
+      };
+    }
+
     const assignment = empSal.shiftAssignment;
     const s1 = empSal.shift1Salary;
     const s2 = empSal.shift2Salary;
@@ -147,6 +173,7 @@ export function calculateShiftWage(
         (s1 === null || !Number.isFinite(s1) || s2 === null || !Number.isFinite(s2)));
 
     if (unconfigured) {
+      const lateForMorning = inMins !== null && inMins > S1_MAX_IN;
       return {
         shift1Completed: false,
         shift2Completed: false,
@@ -158,6 +185,8 @@ export function calculateShiftWage(
         pendingVerification: true,
         verificationStatus: "Pending",
         assignedShift: assignment ?? null,
+        isLate: lateForMorning,
+        lateMinutes: lateForMorning && inMins !== null ? inMins - S1_MAX_IN : 0,
       };
     }
 
@@ -181,6 +210,10 @@ export function calculateShiftWage(
     }
 
     if (hasMissing) {
+      const lateForMorning =
+        (assignment === "SHIFT_1" || assignment === "BOTH") &&
+        inMins !== null &&
+        inMins > S1_MAX_IN;
       return {
         shift1Completed: false,
         shift2Completed: false,
@@ -192,17 +225,10 @@ export function calculateShiftWage(
         pendingVerification: true,
         verificationStatus: "Pending",
         assignedShift: assignment,
+        isLate: lateForMorning,
+        lateMinutes: lateForMorning && inMins !== null ? inMins - S1_MAX_IN : 0,
       };
     }
-
-    // VS Garments exact factory timings:
-    // Shift 1: Entry <= 09:20, Exit >= 17:50
-    // Shift 2: Entry >= 17:30, Exit >= 20:30
-    // Both:    Morning entry <= 09:20, Final evening exit >= 20:30 (no 17:50 punch required)
-    const S1_MAX_IN = 9 * 60 + 20;
-    const S1_MIN_OUT = 17 * 60 + 50;
-    const S2_MIN_IN = 17 * 60 + 30;
-    const S2_MIN_OUT = 20 * 60 + 30;
 
     if (assignment === "SHIFT_1") {
       if (inMins <= S1_MAX_IN && outMins >= S1_MIN_OUT) {

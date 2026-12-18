@@ -83,7 +83,8 @@ export const employeeService = {
   async updateSalarySettings(
     id: string,
     payload: {
-      shiftAssignment: "SHIFT_1" | "SHIFT_2" | "BOTH";
+      attendanceOnly?: boolean;
+      shiftAssignment: "SHIFT_1" | "SHIFT_2" | "BOTH" | null;
       shift1Salary: number | null;
       shift2Salary: number | null;
       salaryEffectiveDate: string;

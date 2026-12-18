@@ -51,6 +51,7 @@ export interface EmployeeRow {
   shift2Salary?: number | null;
   salaryEffectiveDate?: string | null;
   salaryConfigured?: boolean;
+  attendanceOnly?: boolean;
 }
 
 function isSalaryConfigured(
@@ -108,7 +109,10 @@ function mapEmployeeRow(r: Record<string, unknown>): EmployeeRow {
     shift1Salary,
     shift2Salary,
     salaryEffectiveDate,
-    salaryConfigured: isSalaryConfigured(shiftAssignment, shift1Salary, shift2Salary),
+    salaryConfigured: Boolean(r.attendance_only)
+      ? false
+      : isSalaryConfigured(shiftAssignment, shift1Salary, shift2Salary),
+    attendanceOnly: Boolean(r.attendance_only),
   };
 }
 
@@ -203,6 +207,7 @@ export const employeesRepo = {
               e.shift_assignment,
               e.shift1_salary,
               e.shift2_salary,
+              e.attendance_only,
               TO_CHAR(e.salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date_iso,
               e.casual_leave_balance,
               e.sick_leave_balance,
@@ -224,7 +229,8 @@ export const employeesRepo = {
   async updateSalary(
     id: string,
     input: {
-      shiftAssignment: "SHIFT_1" | "SHIFT_2" | "BOTH";
+      attendanceOnly?: boolean;
+      shiftAssignment: "SHIFT_1" | "SHIFT_2" | "BOTH" | null;
       shift1Salary: number | null;
       shift2Salary: number | null;
       salaryEffectiveDate: string;
@@ -235,22 +241,25 @@ export const employeesRepo = {
     const prevRes = await pool.query(`SELECT * FROM employees WHERE id = $1`, [id]);
     if (!prevRes.rows[0]) return null;
     const previous = mapEmployeeRow(prevRes.rows[0]);
+    const isAttendanceOnly = Boolean(input.attendanceOnly);
 
     const upd = await pool.query(
       `UPDATE employees
-       SET shift_assignment = $1,
-           shift1_salary = $2,
-           shift2_salary = $3,
-           salary_effective_date = $4::date,
-           salary_updated_by = $5,
+       SET attendance_only = $1,
+           shift_assignment = $2,
+           shift1_salary = $3,
+           shift2_salary = $4,
+           salary_effective_date = $5::date,
+           salary_updated_by = $6,
            salary_updated_at = NOW(),
            updated_at = NOW()
-       WHERE id = $6
+       WHERE id = $7
        RETURNING *, TO_CHAR(salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date_iso`,
       [
-        input.shiftAssignment,
-        input.shift1Salary,
-        input.shift2Salary,
+        isAttendanceOnly,
+        isAttendanceOnly ? null : input.shiftAssignment,
+        isAttendanceOnly ? null : input.shift1Salary,
+        isAttendanceOnly ? null : input.shift2Salary,
         input.salaryEffectiveDate,
         actor,
         id,
@@ -528,8 +537,20 @@ export const attendanceRepo = {
     workDate: string,
     input: { manualWage: number; reason?: string },
     actor = "admin"
-  ): Promise<{ previous: AttendanceRow; updated: AttendanceRow } | null> {
+  ): Promise<
+    | { attendanceOnlyBlocked: true }
+    | { previous: AttendanceRow; updated: AttendanceRow; finalizedPayrollLocked: boolean; attendanceOnlyBlocked?: false }
+    | null
+  > {
     const pool = requirePool();
+    const empRes = await pool.query(
+      `SELECT COALESCE(attendance_only, FALSE) AS attendance_only FROM employees WHERE id = $1`,
+      [employeeId]
+    );
+    if (empRes.rows[0]?.attendance_only) {
+      return { attendanceOnlyBlocked: true };
+    }
+
     const prevRes = await pool.query(
       `SELECT *, TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date_iso
        FROM attendance_wages
@@ -538,6 +559,18 @@ export const attendanceRepo = {
     );
     if (!prevRes.rows[0]) return null;
     const previous = mapAttendanceRow(prevRes.rows[0]);
+
+    const lockRes = await pool.query(
+      `SELECT 1
+       FROM payroll_runs pr
+       LEFT JOIN payroll_records rec ON rec.run_id = pr.id AND rec.employee_id = $1
+       WHERE pr.year = EXTRACT(YEAR FROM $2::date)::int
+         AND pr.month = EXTRACT(MONTH FROM $2::date)::int
+         AND pr.status = 'Approved'
+       LIMIT 1`,
+      [employeeId, workDate]
+    );
+    const finalizedPayrollLocked = Boolean(lockRes.rows[0]);
 
     const upd = await pool.query(
       `UPDATE attendance_wages
@@ -555,7 +588,11 @@ export const attendanceRepo = {
        RETURNING *, TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date_iso`,
       [input.manualWage, input.reason || "", actor, employeeId, workDate]
     );
-    return { previous, updated: mapAttendanceRow(upd.rows[0]) };
+    return {
+      previous,
+      updated: mapAttendanceRow(upd.rows[0]),
+      finalizedPayrollLocked,
+    };
   },
 
   async listHolidays() {

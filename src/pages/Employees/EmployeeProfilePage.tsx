@@ -91,10 +91,9 @@ export const EmployeeProfilePage: React.FC = () => {
   const bothShiftsCount = attendanceHistory.filter(
     (a) => a.shiftBreakdown === "Both"
   ).length;
-  const totalEarnedWage = attendanceHistory.reduce(
-    (sum, a) => sum + (a.dailyWage || 0),
-    0
-  );
+  const totalEarnedWage = employee.attendanceOnly
+    ? 0
+    : attendanceHistory.reduce((sum, a) => sum + (a.dailyWage || 0), 0);
 
   return (
     <div className="space-y-6">

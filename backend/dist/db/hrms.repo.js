@@ -66,7 +66,10 @@ function mapEmployeeRow(r) {
         shift1Salary,
         shift2Salary,
         salaryEffectiveDate,
-        salaryConfigured: isSalaryConfigured(shiftAssignment, shift1Salary, shift2Salary),
+        salaryConfigured: Boolean(r.attendance_only)
+            ? false
+            : isSalaryConfigured(shiftAssignment, shift1Salary, shift2Salary),
+        attendanceOnly: Boolean(r.attendance_only),
     };
 }
 export function mapBiometricRosterRow(r) {
@@ -151,6 +154,7 @@ export const employeesRepo = {
               e.shift_assignment,
               e.shift1_salary,
               e.shift2_salary,
+              e.attendance_only,
               TO_CHAR(e.salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date_iso,
               e.casual_leave_balance,
               e.sick_leave_balance,
@@ -172,19 +176,22 @@ export const employeesRepo = {
         if (!prevRes.rows[0])
             return null;
         const previous = mapEmployeeRow(prevRes.rows[0]);
+        const isAttendanceOnly = Boolean(input.attendanceOnly);
         const upd = await pool.query(`UPDATE employees
-       SET shift_assignment = $1,
-           shift1_salary = $2,
-           shift2_salary = $3,
-           salary_effective_date = $4::date,
-           salary_updated_by = $5,
+       SET attendance_only = $1,
+           shift_assignment = $2,
+           shift1_salary = $3,
+           shift2_salary = $4,
+           salary_effective_date = $5::date,
+           salary_updated_by = $6,
            salary_updated_at = NOW(),
            updated_at = NOW()
-       WHERE id = $6
+       WHERE id = $7
        RETURNING *, TO_CHAR(salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date_iso`, [
-            input.shiftAssignment,
-            input.shift1Salary,
-            input.shift2Salary,
+            isAttendanceOnly,
+            isAttendanceOnly ? null : input.shiftAssignment,
+            isAttendanceOnly ? null : input.shift1Salary,
+            isAttendanceOnly ? null : input.shift2Salary,
             input.salaryEffectiveDate,
             actor,
             id,
@@ -403,12 +410,24 @@ export const attendanceRepo = {
     },
     async saveManualWageCorrection(employeeId, workDate, input, actor = "admin") {
         const pool = requirePool();
+        const empRes = await pool.query(`SELECT COALESCE(attendance_only, FALSE) AS attendance_only FROM employees WHERE id = $1`, [employeeId]);
+        if (empRes.rows[0]?.attendance_only) {
+            return { attendanceOnlyBlocked: true };
+        }
         const prevRes = await pool.query(`SELECT *, TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date_iso
        FROM attendance_wages
        WHERE employee_id = $1 AND work_date = $2::date`, [employeeId, workDate]);
         if (!prevRes.rows[0])
             return null;
         const previous = mapAttendanceRow(prevRes.rows[0]);
+        const lockRes = await pool.query(`SELECT 1
+       FROM payroll_runs pr
+       LEFT JOIN payroll_records rec ON rec.run_id = pr.id AND rec.employee_id = $1
+       WHERE pr.year = EXTRACT(YEAR FROM $2::date)::int
+         AND pr.month = EXTRACT(MONTH FROM $2::date)::int
+         AND pr.status = 'Approved'
+       LIMIT 1`, [employeeId, workDate]);
+        const finalizedPayrollLocked = Boolean(lockRes.rows[0]);
         const upd = await pool.query(`UPDATE attendance_wages
        SET auto_calculated_wage = COALESCE(auto_calculated_wage, daily_wage),
            approved_wage = $1,
@@ -422,7 +441,11 @@ export const attendanceRepo = {
            updated_at = NOW()
        WHERE employee_id = $4 AND work_date = $5::date
        RETURNING *, TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date_iso`, [input.manualWage, input.reason || "", actor, employeeId, workDate]);
-        return { previous, updated: mapAttendanceRow(upd.rows[0]) };
+        return {
+            previous,
+            updated: mapAttendanceRow(upd.rows[0]),
+            finalizedPayrollLocked,
+        };
     },
     async listHolidays() {
         const pool = requirePool();
