@@ -110,6 +110,7 @@ export const BiometricPage: React.FC = () => {
   const [editingNameUser, setEditingNameUser] = useState<BiometricDeviceUserRow | null>(null);
   const [editNameValue, setEditNameValue] = useState("");
   const [savingName, setSavingName] = useState(false);
+  const [registeringAll, setRegisteringAll] = useState(false);
 
   const allEmployees = useMemo(() => {
     void refreshTick;
@@ -292,11 +293,52 @@ export const BiometricPage: React.FC = () => {
         `Linked device user to ${empId}${res.relinkedPunches ? ` (${res.relinkedPunches} punches relinked)` : ""}`,
         "success"
       );
+      await hrmsHydrationService.hydrateFromBackend().catch(() => undefined);
       await refreshAgentStatus();
     } catch {
       showToast("Failed to link device user", "error");
     } finally {
       setMappingBusyId(null);
+    }
+  };
+
+  const handleRegisterDeviceUser = async (u: BiometricDeviceUserRow) => {
+    setMappingBusyId(u.id);
+    try {
+      const res = await biometricService.registerDeviceUser(u.id);
+      showToast(
+        `Registered ${res.matchedEmployeeId} for PIN #${u.biometricPin}${res.relinkedPunches ? ` (${res.relinkedPunches} punch(es) linked)` : ""}`,
+        "success"
+      );
+      await hrmsHydrationService.hydrateFromBackend().catch(() => undefined);
+      await refreshAgentStatus();
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Failed to register employee",
+        "error"
+      );
+    } finally {
+      setMappingBusyId(null);
+    }
+  };
+
+  const handleRegisterAllUnmapped = async () => {
+    setRegisteringAll(true);
+    try {
+      const res = await biometricService.registerAllUnmappedDeviceUsers();
+      showToast(
+        `Registered & linked ${res.registeredCount} device user(s)`,
+        "success"
+      );
+      await hrmsHydrationService.hydrateFromBackend().catch(() => undefined);
+      await refreshAgentStatus();
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Bulk registration failed",
+        "error"
+      );
+    } finally {
+      setRegisteringAll(false);
     }
   };
 
@@ -886,7 +928,22 @@ export const BiometricPage: React.FC = () => {
                   No unmapped device users.
                 </p>
               ) : (
-                <div className="overflow-x-auto max-h-80">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      Create HRMS profiles (salary/phone/department left pending admin setup) and link biometric PINs.
+                    </p>
+                    <Button
+                      size="sm"
+                      disabled={registeringAll}
+                      onClick={() => void handleRegisterAllUnmapped()}
+                    >
+                      {registeringAll
+                        ? "Registering..."
+                        : `Register & Link All (${deviceUsersData.unmapped.length})`}
+                    </Button>
+                  </div>
+                  <div className="overflow-x-auto max-h-80">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -969,12 +1026,22 @@ export const BiometricPage: React.FC = () => {
                               >
                                 Link
                               </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="h-8 text-xs whitespace-nowrap"
+                                disabled={mappingBusyId === u.id}
+                                onClick={() => void handleRegisterDeviceUser(u)}
+                              >
+                                Register & Link
+                              </Button>
                             </div>
                           </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
                   </Table>
+                  </div>
                 </div>
               )}
             </TabsContent>

@@ -45,6 +45,10 @@ export function parseEsslRawText(rawText: string): RawPunchInput[] {
             ? "IN"
             : "UNKNOWN";
       const verifyMode = parts[3] || "Unknown";
+      const rawInOut =
+        parts[4] !== undefined && parts[4] !== "" && /^\d+$/.test(parts[4])
+          ? Number(parts[4])
+          : undefined;
       punches.push({
         employeeId,
         workDate: dtMatch[1],
@@ -52,6 +56,7 @@ export function parseEsslRawText(rawText: string): RawPunchInput[] {
         second: dtMatch[3] ? Number(dtMatch[3]) : 0,
         punchType,
         verifyMode,
+        inOutState: rawInOut,
       });
       continue;
     }
@@ -151,13 +156,38 @@ export async function processAndStoreEsslPunches(
     try {
       await client.query("BEGIN");
 
-      // 1. Insert mapped punches idempotently inside the single transaction
-      for (const p of mapped) {
+      // 1. Insert mapped punches idempotently inside the single transaction (chronological pairing for inOutState=255)
+      const sortedMapped = [...mapped].sort((a, b) =>
+        `${a.workDate} ${a.time}:${String(a.second ?? 0).padStart(2, "0")}`.localeCompare(
+          `${b.workDate} ${b.time}:${String(b.second ?? 0).padStart(2, "0")}`
+        )
+      );
+      const VALID_WALKUP_MODES = new Set(["Fingerprint", "Face", "Card", "Password"]);
+      for (const p of sortedMapped) {
         const sec = String(p.second ?? 0).padStart(2, "0");
         const punchTime = `${p.workDate} ${p.time.slice(0, 5)}:${sec}+05:30`;
-        const pType =
+        let pType: "IN" | "OUT" | "UNKNOWN" =
           p.punchType === "OUT" ? "OUT" : p.punchType === "IN" ? "IN" : "UNKNOWN";
         const vMode = p.verifyMode || "Unknown";
+
+        if (
+          pType === "UNKNOWN" &&
+          p.inOutState === 255 &&
+          VALID_WALKUP_MODES.has(vMode)
+        ) {
+          const prior = await client.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt
+             FROM biometric_punch_logs
+             WHERE employee_id = $1
+               AND TO_CHAR(punch_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') = $2
+               AND punch_time < $3::timestamptz
+               AND punch_type IN ('IN', 'OUT')`,
+            [p.employeeId, p.workDate, punchTime]
+          );
+          pType = (prior.rows[0]?.cnt || 0) === 0 ? "IN" : "OUT";
+        }
+        p.punchType = pType;
+
         const ins = await client.query(
           `INSERT INTO biometric_punch_logs (device_id, employee_id, biometric_id, punch_time, punch_type, verify_mode)
            VALUES ($1, $2, $2, $3::timestamptz, $4, $5)
@@ -175,6 +205,10 @@ export async function processAndStoreEsslPunches(
         const pType =
           u.punchType === "OUT" ? "OUT" : u.punchType === "IN" ? "IN" : "UNKNOWN";
         const vMode = u.verifyMode || "Unknown";
+        const unmappedLabel =
+          u.inOutState === 255
+            ? `Unmapped PIN #${u.employeeId} (inOutState=255)`
+            : `Unmapped PIN #${u.employeeId}`;
         const ins = await client.query(
           `INSERT INTO biometric_punch_logs (device_id, employee_id, biometric_id, punch_time, punch_type, verify_mode, employee_name)
            VALUES ($1, $2, $3, $4::timestamptz, $5, $6, $7)
@@ -186,7 +220,7 @@ export async function processAndStoreEsslPunches(
             punchTime,
             pType,
             vMode,
-            `Unmapped PIN #${u.employeeId}`,
+            unmappedLabel,
           ]
         );
         if ((ins.rowCount || 0) > 0) persisted++;

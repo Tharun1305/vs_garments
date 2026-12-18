@@ -116,6 +116,26 @@ export const biometricService = {
     });
   },
 
+  async registerDeviceUser(deviceUserId: number): Promise<{
+    ok: boolean;
+    matchedEmployeeId: string;
+    relinkedPunches: number;
+    recalculatedDays: number;
+  }> {
+    return apiRequest(`/biometric/device-users/${deviceUserId}/register`, {
+      method: "POST",
+    });
+  },
+
+  async registerAllUnmappedDeviceUsers(): Promise<{
+    ok: boolean;
+    registeredCount: number;
+  }> {
+    return apiRequest("/biometric/device-users/register-all", {
+      method: "POST",
+    });
+  },
+
   async updateDeviceUserName(
     deviceUserId: number,
     adminDisplayName: string

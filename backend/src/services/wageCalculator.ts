@@ -60,6 +60,7 @@ export interface RawPunchInput {
   second?: number;
   punchType?: "IN" | "OUT" | "UNKNOWN";
   verifyMode?: string;
+  inOutState?: number;
 }
 
 export interface DailyEmployeeWageRow extends WageCalculationOutput {

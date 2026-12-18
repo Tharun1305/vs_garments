@@ -12,6 +12,7 @@ export interface QueuedPunch {
   second: number;
   punchType: "IN" | "OUT" | "UNKNOWN";
   verifyMode: string;
+  inOutState?: number;
 }
 
 export interface AgentCheckpointState {
@@ -87,6 +88,7 @@ export function selectIncrementalPunches(
     second?: number;
     punchType?: "IN" | "OUT" | "UNKNOWN";
     verifyMode?: string;
+    inOutState?: number;
   }>,
   state: AgentCheckpointState,
   overlapMinutes = 1440
@@ -122,6 +124,7 @@ export function selectIncrementalPunches(
       second: log.second ?? 0,
       punchType: log.punchType || "UNKNOWN",
       verifyMode: log.verifyMode || "Fingerprint",
+      inOutState: log.inOutState,
     });
   }
 

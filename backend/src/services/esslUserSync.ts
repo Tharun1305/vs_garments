@@ -1,5 +1,6 @@
 import { db } from "../config/database.js";
 import type { EsslDeviceUser } from "./esslTcpClient.js";
+import { calculateDailyWagesFromPunches } from "./wageCalculator.js";
 
 export interface EmployeeMatchTarget {
   id: string;
@@ -295,6 +296,11 @@ export async function mapDeviceUserToEmployee(
       [employeeId, empCheck.rows[0].full_name, `UNMAPPED:${pin}`]
     );
 
+    const recalculatedDays = await recalculateEmployeeAttendanceInTx(
+      client,
+      employeeId
+    );
+
     await client.query("COMMIT");
     return {
       ok: true,
@@ -302,6 +308,7 @@ export async function mapDeviceUserToEmployee(
       biometricPin: pin,
       matchedEmployeeId: employeeId,
       relinkedPunches: relink.rowCount || 0,
+      recalculatedDays,
     };
   } catch (err) {
     await client.query("ROLLBACK");
@@ -309,4 +316,276 @@ export async function mapDeviceUserToEmployee(
   } finally {
     client.release();
   }
+}
+
+async function recalculateEmployeeAttendanceInTx(
+  client: import("pg").PoolClient,
+  employeeId: string
+): Promise<number> {
+  // Classify valid walk-up punches (inOutState=255 stored as UNKNOWN during unmapped staging)
+  // chronologically per (employee_id, work_date), leaving genuinely invalid verify modes excluded.
+  const logsRes = await client.query<{
+    id: number;
+    work_date: string;
+    punch_hm: string;
+    punch_type: "IN" | "OUT" | "UNKNOWN";
+    verify_mode: string;
+  }>(
+    `SELECT id,
+            TO_CHAR(punch_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS work_date,
+            TO_CHAR(punch_time AT TIME ZONE 'Asia/Kolkata', 'HH24:MI') AS punch_hm,
+            punch_type,
+            verify_mode
+     FROM biometric_punch_logs
+     WHERE employee_id = $1
+     ORDER BY punch_time ASC`,
+    [employeeId]
+  );
+
+  const VALID_MODES = new Set(["Fingerprint", "Face", "Card", "Password"]);
+  const seenDateCount = new Map<string, number>();
+  const punchesForCalc: Array<{
+    employeeId: string;
+    workDate: string;
+    time: string;
+    punchType: "IN" | "OUT" | "UNKNOWN";
+  }> = [];
+
+  for (const row of logsRes.rows) {
+    let pType = row.punch_type;
+    if (pType === "UNKNOWN" && VALID_MODES.has(row.verify_mode)) {
+      const prior = seenDateCount.get(row.work_date) || 0;
+      pType = prior === 0 ? "IN" : "OUT";
+      await client.query(
+        `UPDATE biometric_punch_logs SET punch_type = $1 WHERE id = $2`,
+        [pType, row.id]
+      );
+    }
+    if (pType === "IN" || pType === "OUT") {
+      seenDateCount.set(row.work_date, (seenDateCount.get(row.work_date) || 0) + 1);
+      punchesForCalc.push({
+        employeeId,
+        workDate: row.work_date,
+        time: row.punch_hm,
+        punchType: pType,
+      });
+    }
+  }
+
+  const calculated = calculateDailyWagesFromPunches(punchesForCalc);
+  for (const row of calculated) {
+    await client.query(
+      `INSERT INTO attendance_wages (
+         employee_id, work_date, check_in, check_out, status, source,
+         shift1_completed, shift2_completed, shift1_pay, shift2_pay,
+         daily_wage, shift_breakdown, missing_punch, pending_verification,
+         verification_status, updated_at
+       ) VALUES ($1,$2,$3,$4,'Present','Biometric',$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
+       ON CONFLICT (employee_id, work_date) DO UPDATE SET
+         check_in = EXCLUDED.check_in,
+         check_out = EXCLUDED.check_out,
+         shift1_completed = EXCLUDED.shift1_completed,
+         shift2_completed = EXCLUDED.shift2_completed,
+         shift1_pay = EXCLUDED.shift1_pay,
+         shift2_pay = EXCLUDED.shift2_pay,
+         daily_wage = EXCLUDED.daily_wage,
+         shift_breakdown = EXCLUDED.shift_breakdown,
+         missing_punch = EXCLUDED.missing_punch,
+         pending_verification = EXCLUDED.pending_verification,
+         verification_status = EXCLUDED.verification_status,
+         updated_at = NOW()
+       WHERE attendance_wages.corrected_by_admin = FALSE`,
+      [
+        row.employeeId,
+        row.workDate,
+        row.checkIn,
+        row.checkOut,
+        row.shift1Completed,
+        row.shift2Completed,
+        row.shift1Pay,
+        row.shift2Pay,
+        row.dailyWage,
+        row.shiftBreakdown,
+        row.missingPunch,
+        row.pendingVerification,
+        row.verificationStatus,
+      ]
+    );
+  }
+  return calculated.length;
+}
+
+export async function registerAndLinkDeviceUser(
+  deviceUserRowId: number,
+  actor = "admin"
+) {
+  const pool = db.getPool();
+  if (!pool) {
+    throw new Error("POSTGRES_UNAVAILABLE");
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const duRes = await client.query<{
+      id: number;
+      biometric_pin: string;
+      device_name: string;
+      admin_display_name: string | null;
+      matched_employee_id: string | null;
+    }>(
+      `SELECT id, biometric_pin, device_name, admin_display_name, matched_employee_id
+       FROM biometric_device_users
+       WHERE id = $1
+       FOR UPDATE`,
+      [deviceUserRowId]
+    );
+    if (duRes.rowCount === 0) {
+      throw new Error("DEVICE_USER_NOT_FOUND");
+    }
+    const du = duRes.rows[0];
+    if (du.matched_employee_id) {
+      await client.query("COMMIT");
+      return {
+        ok: true,
+        alreadyMapped: true,
+        deviceUserId: du.id,
+        biometricPin: du.biometric_pin,
+        matchedEmployeeId: du.matched_employee_id,
+        relinkedPunches: 0,
+        recalculatedDays: 0,
+      };
+    }
+
+    const pin = du.biometric_pin.trim();
+    const displayName =
+      (du.admin_display_name || "").trim() ||
+      (du.device_name || "").trim() ||
+      `Device User #${pin}`;
+
+    // Check if an employee with this biometric_id already exists
+    const existingByBio = await client.query<{ id: string; full_name: string }>(
+      `SELECT id, full_name FROM employees WHERE biometric_id = $1`,
+      [pin]
+    );
+
+    let employeeId: string;
+    let created = false;
+    if (existingByBio.rowCount && existingByBio.rows[0]) {
+      employeeId = existingByBio.rows[0].id;
+    } else {
+      const baseCode = /^\d+$/.test(pin)
+        ? `VSG${pin.padStart(3, "0")}`
+        : `VSG-${pin.toUpperCase()}`;
+      const codeConflict = await client.query(
+        `SELECT 1 FROM employees WHERE id = $1`,
+        [baseCode]
+      );
+      employeeId =
+        (codeConflict.rowCount || 0) === 0 ? baseCode : `${baseCode}-${du.id}`;
+
+      const numericPin = /^\d+$/.test(pin) ? Number(pin) : null;
+      const rNoTaken =
+        numericPin !== null
+          ? ((
+              await client.query(`SELECT 1 FROM employees WHERE r_no = $1`, [
+                numericPin,
+              ])
+            ).rowCount || 0) > 0
+          : true;
+
+      // Do not invent phone, salary, department, or historical joining dates.
+      await client.query(
+        `INSERT INTO employees (
+           id, r_no, full_name, phone, address, department, designation,
+           joining_date, biometric_id, monthly_salary, status
+         ) VALUES ($1, $2, $3, '', '', 'Pending Setup', 'Pending Setup', CURRENT_DATE, $4, 0, 'Active')`,
+        [employeeId, rNoTaken ? null : numericPin, displayName, pin]
+      );
+      created = true;
+    }
+
+    await client.query(
+      `UPDATE biometric_device_users
+       SET matched_employee_id = $1,
+           mapping_status = 'Mapped',
+           updated_at = NOW()
+       WHERE id = $2`,
+      [employeeId, du.id]
+    );
+
+    const relink = await client.query(
+      `UPDATE biometric_punch_logs
+       SET employee_id = $1,
+           employee_name = $2
+       WHERE employee_id = $3
+         AND NOT EXISTS (
+           SELECT 1 FROM biometric_punch_logs b2
+           WHERE b2.device_id = biometric_punch_logs.device_id
+             AND b2.employee_id = $1
+             AND b2.punch_time = biometric_punch_logs.punch_time
+         )`,
+      [employeeId, displayName, `UNMAPPED:${pin}`]
+    );
+
+    const recalculatedDays = await recalculateEmployeeAttendanceInTx(
+      client,
+      employeeId
+    );
+
+    await client.query(
+      `INSERT INTO audit_logs (actor, action, entity_type, entity_id, details)
+       VALUES ($1, 'BIOMETRIC_USER_REGISTERED', 'employees', $2, $3::jsonb)`,
+      [
+        actor,
+        employeeId,
+        JSON.stringify({
+          deviceUserRowId: du.id,
+          biometricPin: pin,
+          created,
+          relinkedPunches: relink.rowCount || 0,
+          recalculatedDays,
+        }),
+      ]
+    ).catch(() => undefined);
+
+    await client.query("COMMIT");
+    return {
+      ok: true,
+      alreadyMapped: false,
+      created,
+      deviceUserId: du.id,
+      biometricPin: pin,
+      matchedEmployeeId: employeeId,
+      fullName: displayName,
+      relinkedPunches: relink.rowCount || 0,
+      recalculatedDays,
+    };
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function registerAllUnmappedDeviceUsers(actor = "admin") {
+  const pool = db.getPool();
+  if (!pool) {
+    throw new Error("POSTGRES_UNAVAILABLE");
+  }
+  const unmapped = await pool.query<{ id: number }>(
+    `SELECT id FROM biometric_device_users
+     WHERE matched_employee_id IS NULL AND device_status = 'Active'
+     ORDER BY CASE WHEN biometric_pin ~ '^\\d+$' THEN biometric_pin::int ELSE 999999 END ASC, id ASC`
+  );
+  const results = [];
+  for (const row of unmapped.rows) {
+    results.push(await registerAndLinkDeviceUser(row.id, actor));
+  }
+  return {
+    ok: true,
+    registeredCount: results.filter((r) => !r.alreadyMapped).length,
+    results,
+  };
 }

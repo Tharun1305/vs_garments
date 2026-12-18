@@ -19,6 +19,8 @@ import { testEsslDeviceConnection } from "../services/esslTcpClient.js";
 import {
   listDeviceUsersFromPostgres,
   mapDeviceUserToEmployee,
+  registerAndLinkDeviceUser,
+  registerAllUnmappedDeviceUsers,
   syncDeviceUsersToPostgres,
 } from "../services/esslUserSync.js";
 import {
@@ -536,6 +538,45 @@ biometricRouter.get("/device-users", adminOnly, async (req, res, next) => {
   } catch (err) {
     if (err instanceof Error && err.message === "POSTGRES_UNAVAILABLE") {
       res.status(503).json({ error: "PostgreSQL unavailable" });
+      return;
+    }
+    next(err);
+  }
+});
+
+biometricRouter.post("/device-users/register-all", adminOnly, async (req, res, next) => {
+  try {
+    const actor =
+      (req as { user?: { username?: string } }).user?.username || "admin";
+    const result = await registerAllUnmappedDeviceUsers(actor);
+    res.json(result);
+  } catch (err) {
+    if (err instanceof Error && err.message === "POSTGRES_UNAVAILABLE") {
+      res.status(503).json({ error: "PostgreSQL unavailable" });
+      return;
+    }
+    next(err);
+  }
+});
+
+biometricRouter.post("/device-users/:id/register", adminOnly, async (req, res, next) => {
+  const rowId = Number(req.params.id);
+  if (!Number.isInteger(rowId) || rowId <= 0) {
+    res.status(400).json({ error: "Valid device user id is required" });
+    return;
+  }
+  try {
+    const actor =
+      (req as { user?: { username?: string } }).user?.username || "admin";
+    const result = await registerAndLinkDeviceUser(rowId, actor);
+    res.json(result);
+  } catch (err) {
+    if (err instanceof Error && err.message === "POSTGRES_UNAVAILABLE") {
+      res.status(503).json({ error: "PostgreSQL unavailable" });
+      return;
+    }
+    if (err instanceof Error && err.message === "DEVICE_USER_NOT_FOUND") {
+      res.status(404).json({ error: "Device user not found" });
       return;
     }
     next(err);

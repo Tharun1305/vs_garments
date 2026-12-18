@@ -221,7 +221,7 @@ async function runCycle(
         const rawText = batch
           .map(
             (p) =>
-              `${p.deviceUserId},${buildPunchTimestamp(p)},${p.punchType},${p.verifyMode}`
+              `${p.deviceUserId},${buildPunchTimestamp(p)},${p.punchType},${p.verifyMode},${p.inOutState ?? ""}`
           )
           .join("\n");
 
