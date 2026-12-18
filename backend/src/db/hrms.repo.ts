@@ -304,7 +304,7 @@ export interface AttendanceRow {
 }
 
 function mapAttendanceRow(r: Record<string, unknown>): AttendanceRow {
-  const date = toIsoDate(r.work_date);
+  const date = toIsoDate(r.work_date_iso ?? r.work_date);
   const employeeId = String(r.employee_id);
   return {
     id: `ATT-${date}-${employeeId}`,
@@ -340,19 +340,22 @@ export const attendanceRepo = {
     const params: unknown[] = [];
     if (filters?.date) {
       params.push(filters.date);
-      clauses.push(`work_date = $${params.length}`);
+      clauses.push(`aw.work_date = $${params.length}`);
     }
     if (filters?.monthPrefix) {
       params.push(`${filters.monthPrefix}%`);
-      clauses.push(`TO_CHAR(work_date, 'YYYY-MM-DD') LIKE $${params.length}`);
+      clauses.push(`TO_CHAR(aw.work_date, 'YYYY-MM-DD') LIKE $${params.length}`);
     }
     if (filters?.employeeId) {
       params.push(filters.employeeId);
-      clauses.push(`employee_id = $${params.length}`);
+      clauses.push(`aw.employee_id = $${params.length}`);
     }
     const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
     const res = await pool.query(
-      `SELECT *, TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date FROM attendance_wages ${where} ORDER BY work_date DESC, employee_id ASC`,
+      `SELECT aw.*, TO_CHAR(aw.work_date, 'YYYY-MM-DD') AS work_date_iso
+       FROM attendance_wages aw
+       ${where}
+       ORDER BY aw.work_date DESC, aw.employee_id ASC`,
       params
     );
     return res.rows.map(mapAttendanceRow);
