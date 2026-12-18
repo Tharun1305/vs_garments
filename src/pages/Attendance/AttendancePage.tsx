@@ -19,7 +19,16 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import {
   Table,
@@ -64,6 +73,7 @@ interface AttendanceItemProps {
   adminFixedLabel: string;
   actionLabel: string;
   onMark: (emp: Employee, rec: AttendanceRecord | null) => void;
+  onCorrectWage?: (emp: Employee, rec: AttendanceRecord) => void;
 }
 
 const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
@@ -77,6 +87,7 @@ const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
     adminFixedLabel,
     actionLabel,
     onMark,
+    onCorrectWage,
   }) => (
     <TableRow>
       <TableCell className="font-bold text-primary">{employee.id}</TableCell>
@@ -87,7 +98,18 @@ const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
             photo={employee.photo}
             size="sm"
           />
-          <p className="font-semibold text-foreground">{displayName}</p>
+          <div>
+            <p className="font-semibold text-foreground">{displayName}</p>
+            <p className="text-[11px] text-muted-foreground">
+              {employee.shiftAssignment === "BOTH"
+                ? "Both Shifts"
+                : employee.shiftAssignment === "SHIFT_1"
+                  ? "Shift 1 Only"
+                  : employee.shiftAssignment === "SHIFT_2"
+                    ? "Shift 2 Only"
+                    : "Pending Salary Setup"}
+            </p>
+          </div>
         </div>
       </TableCell>
       <TableCell className="whitespace-nowrap">
@@ -102,7 +124,7 @@ const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
       </TableCell>
       <TableCell>
         <div className="flex items-center gap-1.5">
-          <span>{record?.checkOut || "-"}</span>
+          <span>{record?.checkOut || (record?.missingPunch ? "Pending" : "-")}</span>
           {record?.missingPunch && (
             <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
           )}
@@ -113,21 +135,29 @@ const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
       </TableCell>
       <TableCell className="whitespace-nowrap">
         {record ? (
-          <div className="flex items-center gap-1.5">
+          <div className="space-y-0.5">
             <Badge
               variant={
                 record.missingPunch
                   ? "warning"
-                  : (record.dailyWage || 0) >= 550
+                  : (record.dailyWage || 0) > 0
                     ? "success"
-                    : (record.dailyWage || 0) > 0
-                      ? "secondary"
-                      : "outline"
+                    : "outline"
               }
               className="text-xs"
             >
               {shiftLabel} • {formatCurrencyINR(record.dailyWage || 0)}
             </Badge>
+            <div className="text-[10px] text-muted-foreground">
+              S1: {record.shift1Completed ? "✓" : "—"} {formatCurrencyINR(record.shift1Pay || 0)}
+              {" • "}
+              S2: {record.shift2Completed ? "✓" : "—"} {formatCurrencyINR(record.shift2Pay || 0)}
+            </div>
+            {record.correctedByAdmin && (
+              <div className="text-[10px] text-amber-600 dark:text-amber-400">
+                Auto: {formatCurrencyINR(record.autoCalculatedWage ?? 0)} → Final: {formatCurrencyINR(record.dailyWage || 0)}
+              </div>
+            )}
           </div>
         ) : (
           "-"
@@ -155,15 +185,27 @@ const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
         )}
       </TableCell>
       <TableCell className="text-right">
-        <Button
-          size="sm"
-          variant={record ? "secondary" : "default"}
-          className="whitespace-nowrap shrink-0"
-          onClick={() => onMark(employee, record)}
-        >
-          <Pencil className="h-3.5 w-3.5 shrink-0" />
-          {actionLabel}
-        </Button>
+        <div className="flex items-center justify-end gap-1.5">
+          {record && onCorrectWage && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="whitespace-nowrap shrink-0"
+              onClick={() => onCorrectWage(employee, record)}
+            >
+              Adjust ₹
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant={record ? "secondary" : "default"}
+            className="whitespace-nowrap shrink-0"
+            onClick={() => onMark(employee, record)}
+          >
+            <Pencil className="h-3.5 w-3.5 shrink-0" />
+            {actionLabel}
+          </Button>
+        </div>
       </TableCell>
     </TableRow>
   )
@@ -316,6 +358,54 @@ export const AttendancePage: React.FC = () => {
     undefined
   );
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [manualWageTarget, setManualWageTarget] = useState<{
+    employee: Employee;
+    record: AttendanceRecord;
+  } | null>(null);
+  const [manualWageAmount, setManualWageAmount] = useState("");
+  const [manualWageReason, setManualWageReason] = useState("");
+  const [savingManualWage, setSavingManualWage] = useState(false);
+
+  const openManualWageModal = useCallback(
+    (employee: Employee, record: AttendanceRecord) => {
+      setManualWageTarget({ employee, record });
+      setManualWageAmount(String(record.approvedWage ?? record.dailyWage ?? 0));
+      setManualWageReason(record.correctionReason || "");
+    },
+    []
+  );
+
+  const handleSaveManualWage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualWageTarget) return;
+    const amt = Number(manualWageAmount);
+    if (!Number.isFinite(amt) || amt < 0) {
+      showToast("Enter a valid non-negative salary amount", "error");
+      return;
+    }
+    setSavingManualWage(true);
+    try {
+      await attendanceService.saveManualWageCorrection(
+        manualWageTarget.employee.id,
+        manualWageTarget.record.date,
+        amt,
+        manualWageReason.trim() || undefined
+      );
+      showToast(
+        `Saved manual salary ₹${amt.toLocaleString("en-IN")} for ${manualWageTarget.employee.fullName}`,
+        "success"
+      );
+      setManualWageTarget(null);
+      setRefreshTick((v) => v + 1);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Failed to save manual wage correction",
+        "error"
+      );
+    } finally {
+      setSavingManualWage(false);
+    }
+  };
 
   const { employees, activeEmployees, dayRecords, allAttendance } =
     useMemo(() => {
@@ -789,6 +879,7 @@ export const AttendancePage: React.FC = () => {
                             record ? t.app.edit : t.dashboard.markPresentNow
                           }
                           onMark={openMarkModal}
+                          onCorrectWage={openManualWageModal}
                         />
                       ))}
                     </TableBody>
@@ -1055,6 +1146,95 @@ export const AttendancePage: React.FC = () => {
         variant="success"
         onConfirm={handleBulkMarkPresent}
       />
+
+      {/* Manual Salary Correction Modal */}
+      <Dialog
+        open={Boolean(manualWageTarget)}
+        onOpenChange={(open) => {
+          if (!open) setManualWageTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Manual Salary Correction — {manualWageTarget?.employee.fullName} ({manualWageTarget?.employee.id})
+            </DialogTitle>
+            <DialogDescription>
+              Date: {manualWageTarget?.record.date} • Protected from automatic eSSL sync overwrites.
+            </DialogDescription>
+          </DialogHeader>
+          {manualWageTarget && (
+            <form onSubmit={(e) => void handleSaveManualWage(e)} className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/30 p-3 text-xs">
+                <div>
+                  <span className="text-muted-foreground">eSSL Check-In:</span>{" "}
+                  <strong>{manualWageTarget.record.checkIn || "-"}</strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">eSSL Check-Out:</span>{" "}
+                  <strong>{manualWageTarget.record.checkOut || "Pending"}</strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Auto Calculated:</span>{" "}
+                  <strong>
+                    {formatCurrencyINR(
+                      manualWageTarget.record.autoCalculatedWage ??
+                        manualWageTarget.record.dailyWage ??
+                        0
+                    )}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Current Final:</span>{" "}
+                  <strong>{formatCurrencyINR(manualWageTarget.record.dailyWage || 0)}</strong>
+                </div>
+                {manualWageTarget.record.correctedBy && (
+                  <div className="col-span-2 text-[11px] text-muted-foreground">
+                    Last corrected by <strong>{manualWageTarget.record.correctedBy}</strong>
+                    {manualWageTarget.record.correctedAt
+                      ? ` at ${new Date(manualWageTarget.record.correctedAt).toLocaleString("en-IN")}`
+                      : ""}
+                  </div>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="manual-wage-input">Final Payable Amount (₹)</Label>
+                <Input
+                  id="manual-wage-input"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={manualWageAmount}
+                  onChange={(e) => setManualWageAmount(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="manual-wage-reason">Correction Reason (Optional)</Label>
+                <Input
+                  id="manual-wage-reason"
+                  value={manualWageReason}
+                  onChange={(e) => setManualWageReason(e.target.value)}
+                  placeholder="e.g. Late arrival approved by supervisor"
+                  maxLength={500}
+                />
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setManualWageTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={savingManualWage}>
+                  {savingManualWage ? "Saving..." : "Save Manual Salary"}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

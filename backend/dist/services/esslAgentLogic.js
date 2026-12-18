@@ -44,9 +44,15 @@ export function shiftTimestampMinutes(ts, deltaMinutes) {
 export function selectIncrementalPunches(deviceLogs, state, overlapMinutes = 1440) {
     const recentSet = new Set(state.recentSyncedKeys);
     const queuedSet = new Set(state.pendingQueue.map((q) => q.recordKey));
-    const floorTs = state.lastSyncedTimestamp
+    const overlapFloor = state.lastSyncedTimestamp
         ? shiftTimestampMinutes(state.lastSyncedTimestamp, -overlapMinutes)
         : null;
+    // Hard cutoff floor: 24-hour overlap window must NEVER reach back before cutoffTimestamp
+    const floorTs = state.cutoffTimestamp && overlapFloor
+        ? state.cutoffTimestamp > overlapFloor
+            ? state.cutoffTimestamp
+            : overlapFloor
+        : state.cutoffTimestamp || overlapFloor;
     const selected = [];
     for (const log of deviceLogs) {
         const ts = buildPunchTimestamp(log);
@@ -65,6 +71,7 @@ export function selectIncrementalPunches(deviceLogs, state, overlapMinutes = 144
             second: log.second ?? 0,
             punchType: log.punchType || "UNKNOWN",
             verifyMode: log.verifyMode || "Fingerprint",
+            inOutState: log.inOutState,
         });
     }
     return selected;
@@ -87,6 +94,8 @@ export function commitBatchToState(state, committedBatch, maxRecentKeys = 5000) 
         : mergedKeys;
     return {
         lastSyncedTimestamp: maxTs,
+        cutoffTimestamp: state.cutoffTimestamp ?? null,
+        cutoffIstAt: state.cutoffIstAt ?? null,
         recentSyncedKeys: dedupedKeys,
         lastSyncAt: new Date().toISOString(),
         lastUsersHash: state.lastUsersHash,
@@ -99,6 +108,8 @@ export function loadAgentState(stateFile) {
             const parsed = JSON.parse(fs.readFileSync(stateFile, "utf-8"));
             return {
                 lastSyncedTimestamp: parsed.lastSyncedTimestamp || null,
+                cutoffTimestamp: parsed.cutoffTimestamp || null,
+                cutoffIstAt: parsed.cutoffIstAt || null,
                 recentSyncedKeys: Array.isArray(parsed.recentSyncedKeys)
                     ? parsed.recentSyncedKeys
                     : [],
@@ -115,10 +126,39 @@ export function loadAgentState(stateFile) {
     }
     return {
         lastSyncedTimestamp: null,
+        cutoffTimestamp: null,
+        cutoffIstAt: null,
         recentSyncedKeys: [],
         lastSyncAt: null,
         lastUsersHash: null,
         pendingQueue: [],
+    };
+}
+export function resetAgentStateWithCutoff(stateFile, archiveDir, cutoff) {
+    const prev = loadAgentState(stateFile);
+    fs.mkdirSync(archiveDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const backupFile = path.join(archiveDir, `essl-queue-backup-${stamp}.json`);
+    fs.writeFileSync(backupFile, JSON.stringify({
+        archivedAt: new Date().toISOString(),
+        cutoffTimestamp: cutoff.cutoffTimestamp,
+        cutoffIstAt: cutoff.cutoffIstAt,
+        previousState: prev,
+    }, null, 2), "utf-8");
+    const nextState = {
+        lastSyncedTimestamp: cutoff.cutoffTimestamp,
+        cutoffTimestamp: cutoff.cutoffTimestamp,
+        cutoffIstAt: cutoff.cutoffIstAt,
+        recentSyncedKeys: [],
+        lastSyncAt: prev.lastSyncAt,
+        lastUsersHash: prev.lastUsersHash,
+        pendingQueue: [],
+    };
+    saveAgentState(stateFile, nextState);
+    return {
+        backupFile,
+        discardedCount: prev.pendingQueue.length,
+        state: nextState,
     };
 }
 export function saveAgentState(stateFile, state) {

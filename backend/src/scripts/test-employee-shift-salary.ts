@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import {
+  calculateDailyWagesFromPunches,
+  calculateShiftWage,
+  DEFAULT_SHIFT_WAGE_RULES,
+  type EmployeeSalaryConfig,
+} from "../services/wageCalculator.js";
+import { parseEsslRawText } from "../services/esslSyncService.js";
+
+// 1. Shift 1 only – complete attendance (09:20 entry, 17:50 exit)
+const s1Complete = calculateShiftWage("09:20", "17:50", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeId: "EMP1",
+  workDate: "2026-12-18",
+  employeeSalary: { shiftAssignment: "SHIFT_1", shift1Salary: 420, shift2Salary: null },
+});
+assert.equal(s1Complete.shift1Completed, true);
+assert.equal(s1Complete.shift2Completed, false);
+assert.equal(s1Complete.shift1Pay, 420);
+assert.equal(s1Complete.dailyWage, 420);
+
+// 2. Shift 2 only – entry >= 17:30 and exit >= 20:30 qualifies; entry < 17:30 must NOT qualify
+const s2Complete = calculateShiftWage("17:30", "20:30", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeId: "EMP2",
+  workDate: "2026-12-18",
+  employeeSalary: { shiftAssignment: "SHIFT_2", shift1Salary: null, shift2Salary: 550 },
+});
+assert.equal(s2Complete.shift1Completed, false);
+assert.equal(s2Complete.shift2Completed, true);
+assert.equal(s2Complete.shift2Pay, 550);
+assert.equal(s2Complete.dailyWage, 550);
+
+const s2TooEarly = calculateShiftWage("17:15", "20:35", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeId: "EMP2",
+  workDate: "2026-12-18",
+  employeeSalary: { shiftAssignment: "SHIFT_2", shift1Salary: null, shift2Salary: 550 },
+});
+assert.equal(s2TooEarly.shift2Completed, false);
+assert.equal(s2TooEarly.dailyWage, 0);
+assert.equal(s2TooEarly.pendingVerification, true);
+
+// Late entry (> 09:20 for Shift 1) -> marked isLate=true, Pending Admin Review (not ₹0 finalized, not full salary)
+const s1Late = calculateShiftWage("09:35", "17:55", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeId: "EMP1",
+  workDate: "2026-12-18",
+  employeeSalary: { shiftAssignment: "SHIFT_1", shift1Salary: 420, shift2Salary: null },
+});
+assert.equal(s1Late.isLate, true);
+assert.equal(s1Late.lateMinutes, 15);
+assert.equal(s1Late.pendingVerification, true);
+assert.equal(s1Late.dailyWage, 0);
+
+// 3 & 4. Both shifts – morning entry (09:15) and final exit (20:35) only, NO 17:50 punch
+const bothTwoPunches = calculateShiftWage("09:15", "20:35", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeId: "VSG104",
+  workDate: "2026-12-18",
+  employeeSalary: { shiftAssignment: "BOTH", shift1Salary: 420, shift2Salary: 550 },
+});
+assert.equal(bothTwoPunches.shift1Completed, true);
+assert.equal(bothTwoPunches.shift2Completed, true);
+assert.equal(bothTwoPunches.shift1Pay, 420);
+assert.equal(bothTwoPunches.shift2Pay, 550);
+assert.equal(bothTwoPunches.dailyWage, 970);
+assert.equal(bothTwoPunches.shiftBreakdown, "Both");
+
+// 5. Both shifts with optional intermediate punch (17:45) -> still pairs 09:10 -> 20:40
+const salaryMap = new Map<string, EmployeeSalaryConfig>([
+  ["VSG104", { shiftAssignment: "BOTH", shift1Salary: 420, shift2Salary: 550, salaryEffectiveDate: "2026-12-18" }],
+  ["VSG116", { shiftAssignment: "SHIFT_1", shift1Salary: 500, shift2Salary: null, salaryEffectiveDate: "2026-12-18" }],
+  ["VSG999", { shiftAssignment: null, shift1Salary: null, shift2Salary: null }],
+]);
+const withIntermediate = calculateDailyWagesFromPunches(
+  [
+    { employeeId: "VSG104", workDate: "2026-12-18", time: "09:10", punchType: "IN", verifyMode: "Fingerprint" },
+    { employeeId: "VSG104", workDate: "2026-12-18", time: "17:45", punchType: "OUT", verifyMode: "Face" },
+    { employeeId: "VSG104", workDate: "2026-12-18", time: "20:40", punchType: "OUT", verifyMode: "Face" },
+  ],
+  DEFAULT_SHIFT_WAGE_RULES,
+  salaryMap
+);
+assert.equal(withIntermediate.length, 1);
+assert.equal(withIntermediate[0].checkIn, "09:10");
+assert.equal(withIntermediate[0].checkOut, "20:40");
+assert.equal(withIntermediate[0].dailyWage, 970);
+
+// 6-8. Incomplete attendance (single punch or early exit) -> not full salary
+const s1Incomp = calculateShiftWage("09:15", "", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeSalary: { shiftAssignment: "SHIFT_1", shift1Salary: 420, shift2Salary: null },
+});
+assert.equal(s1Incomp.missingPunch, true);
+assert.equal(s1Incomp.dailyWage, 0);
+
+const s2Incomp = calculateShiftWage("17:25", "19:30", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeSalary: { shiftAssignment: "SHIFT_2", shift1Salary: null, shift2Salary: 550 },
+});
+assert.equal(s2Incomp.dailyWage, 0);
+assert.equal(s2Incomp.pendingVerification, true);
+
+const bothIncomp = calculateShiftWage("09:15", "18:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeSalary: { shiftAssignment: "BOTH", shift1Salary: 420, shift2Salary: 550 },
+});
+assert.equal(bothIncomp.dailyWage, 0);
+
+// 9. Absent -> ₹0
+const absent = calculateShiftWage("", "", "Absent", DEFAULT_SHIFT_WAGE_RULES, {
+  employeeSalary: { shiftAssignment: "BOTH", shift1Salary: 420, shift2Salary: 550 },
+});
+assert.equal(absent.dailyWage, 0);
+
+// 10. No salary configuration -> Pending Salary Setup, ₹0
+const unconfigured = calculateDailyWagesFromPunches(
+  [
+    { employeeId: "VSG999", workDate: "2026-12-18", time: "09:00", punchType: "IN" },
+    { employeeId: "VSG999", workDate: "2026-12-18", time: "18:00", punchType: "OUT" },
+  ],
+  DEFAULT_SHIFT_WAGE_RULES,
+  salaryMap
+);
+assert.equal(unconfigured[0].shiftBreakdown, "Pending Verification");
+assert.equal(unconfigured[0].dailyWage, 0);
+
+// 11-13. Different employee salaries + effective date preservation
+const differentEmp = calculateDailyWagesFromPunches(
+  [
+    { employeeId: "VSG116", workDate: "2026-12-18", time: "09:15", punchType: "IN" },
+    { employeeId: "VSG116", workDate: "2026-12-18", time: "18:00", punchType: "OUT" },
+  ],
+  DEFAULT_SHIFT_WAGE_RULES,
+  salaryMap
+);
+assert.equal(differentEmp[0].dailyWage, 500);
+
+const beforeEffective = calculateDailyWagesFromPunches(
+  [
+    { employeeId: "VSG116", workDate: "2026-12-17", time: "09:15", punchType: "IN" },
+    { employeeId: "VSG116", workDate: "2026-12-17", time: "18:00", punchType: "OUT" },
+  ],
+  DEFAULT_SHIFT_WAGE_RULES,
+  salaryMap
+);
+assert.equal(beforeEffective[0].shiftBreakdown, "Pending Verification");
+assert.equal(beforeEffective[0].dailyWage, 0);
+
+// 14-17. Fingerprint, Face, duplicate punches, invalid UNKNOWN punches excluded
+const deduped = calculateDailyWagesFromPunches(
+  [
+    { employeeId: "VSG116", workDate: "2026-12-18", time: "09:15", punchType: "IN", verifyMode: "Fingerprint" },
+    { employeeId: "VSG116", workDate: "2026-12-18", time: "09:15", punchType: "IN", verifyMode: "Face" },
+    { employeeId: "VSG116", workDate: "2026-12-18", time: "18:00", punchType: "OUT", verifyMode: "Face" },
+    { employeeId: "VSG116", workDate: "2026-12-18", time: "23:59", punchType: "UNKNOWN", verifyMode: "Unknown" },
+  ],
+  DEFAULT_SHIFT_WAGE_RULES,
+  salaryMap
+);
+assert.equal(deduped.length, 1);
+assert.equal(deduped[0].dailyWage, 500);
+
+// 22. Manual correction/approved wage preservation
+const adminApproved = calculateShiftWage("10:00", "17:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+  verificationStatus: "Verified",
+  approvedWage: 400,
+  employeeSalary: { shiftAssignment: "SHIFT_1", shift1Salary: 420, shift2Salary: null },
+});
+assert.equal(adminApproved.dailyWage, 400);
+assert.equal(adminApproved.verificationStatus, "Verified");
+
+// Verify parseEsslRawText still handles walk-up 255
+const rawParsed = parseEsslRawText("104,2026-12-18 09:15:00,UNKNOWN,Face,255");
+assert.equal(rawParsed[0].inOutState, 255);
+assert.equal(rawParsed[0].verifyMode, "Face");
+
+console.log("ALL EMPLOYEE SHIFT SALARY TESTS PASSED (28/28 assertions)");

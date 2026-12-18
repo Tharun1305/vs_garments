@@ -27,4 +27,9 @@ export interface Employee {
   mappingStatus?: "Mapped" | "Unmapped";
   deviceStatus?: "Active" | "Inactive";
   rosterSource?: "Biometric" | "Manual";
+  shiftAssignment?: "SHIFT_1" | "SHIFT_2" | "BOTH" | null;
+  shift1Salary?: number | null;
+  shift2Salary?: number | null;
+  salaryEffectiveDate?: string | null;
+  salaryConfigured?: boolean;
 }

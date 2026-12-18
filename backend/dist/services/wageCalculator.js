@@ -49,6 +49,7 @@ export function parseTimeToMinutes(time) {
  * - Non-qualifying work punches -> Pending Verification (₹0 until admin review)
  */
 export function calculateShiftWage(checkIn, checkOut, status = "Present", rules = DEFAULT_SHIFT_WAGE_RULES, options) {
+    const empSal = options?.employeeSalary;
     if (status !== "Present" && status !== "Half Day") {
         return {
             shift1Completed: false,
@@ -60,10 +61,164 @@ export function calculateShiftWage(checkIn, checkOut, status = "Present", rules 
             missingPunch: false,
             pendingVerification: false,
             verificationStatus: "Verified",
+            assignedShift: empSal?.shiftAssignment ?? null,
         };
     }
     const inMins = parseTimeToMinutes(checkIn);
     const outMins = parseTimeToMinutes(checkOut);
+    const hasMissing = inMins === null || outMins === null || outMins <= inMins;
+    // Employee-specific shift & salary mode (when employeeSalary is supplied)
+    if (empSal !== undefined) {
+        const assignment = empSal.shiftAssignment;
+        const s1 = empSal.shift1Salary;
+        const s2 = empSal.shift2Salary;
+        const unconfigured = !assignment ||
+            (assignment === "SHIFT_1" && (s1 === null || !Number.isFinite(s1))) ||
+            (assignment === "SHIFT_2" && (s2 === null || !Number.isFinite(s2))) ||
+            (assignment === "BOTH" &&
+                (s1 === null || !Number.isFinite(s1) || s2 === null || !Number.isFinite(s2)));
+        if (unconfigured) {
+            return {
+                shift1Completed: false,
+                shift2Completed: false,
+                shift1Pay: 0,
+                shift2Pay: 0,
+                dailyWage: 0,
+                shiftBreakdown: "Pending Verification",
+                missingPunch: hasMissing,
+                pendingVerification: true,
+                verificationStatus: "Pending",
+                assignedShift: assignment ?? null,
+            };
+        }
+        if (options?.workDate &&
+            empSal.salaryEffectiveDate &&
+            options.workDate < empSal.salaryEffectiveDate) {
+            return {
+                shift1Completed: false,
+                shift2Completed: false,
+                shift1Pay: 0,
+                shift2Pay: 0,
+                dailyWage: 0,
+                shiftBreakdown: "Pending Verification",
+                missingPunch: hasMissing,
+                pendingVerification: true,
+                verificationStatus: "Pending",
+                assignedShift: assignment,
+            };
+        }
+        if (hasMissing) {
+            return {
+                shift1Completed: false,
+                shift2Completed: false,
+                shift1Pay: 0,
+                shift2Pay: 0,
+                dailyWage: 0,
+                shiftBreakdown: "Missing Punch",
+                missingPunch: true,
+                pendingVerification: true,
+                verificationStatus: "Pending",
+                assignedShift: assignment,
+            };
+        }
+        // VS Garments exact factory timings:
+        // Shift 1: Entry <= 09:20, Exit >= 17:50
+        // Shift 2: Entry >= 17:30, Exit >= 20:30
+        // Both:    Morning entry <= 09:20, Final evening exit >= 20:30 (no 17:50 punch required)
+        const S1_MAX_IN = 9 * 60 + 20;
+        const S1_MIN_OUT = 17 * 60 + 50;
+        const S2_MIN_IN = 17 * 60 + 30;
+        const S2_MIN_OUT = 20 * 60 + 30;
+        if (assignment === "SHIFT_1") {
+            if (inMins <= S1_MAX_IN && outMins >= S1_MIN_OUT) {
+                const pay = Math.max(0, Number(s1) || 0);
+                return {
+                    shift1Completed: true,
+                    shift2Completed: false,
+                    shift1Pay: pay,
+                    shift2Pay: 0,
+                    dailyWage: pay,
+                    shiftBreakdown: "Shift 1",
+                    missingPunch: false,
+                    pendingVerification: false,
+                    verificationStatus: "Verified",
+                    assignedShift: assignment,
+                    isLate: false,
+                    lateMinutes: 0,
+                };
+            }
+        }
+        else if (assignment === "SHIFT_2") {
+            if (inMins >= S2_MIN_IN && outMins >= S2_MIN_OUT) {
+                const pay = Math.max(0, Number(s2) || 0);
+                return {
+                    shift1Completed: false,
+                    shift2Completed: true,
+                    shift1Pay: 0,
+                    shift2Pay: pay,
+                    dailyWage: pay,
+                    shiftBreakdown: "Shift 2",
+                    missingPunch: false,
+                    pendingVerification: false,
+                    verificationStatus: "Verified",
+                    assignedShift: assignment,
+                    isLate: false,
+                    lateMinutes: 0,
+                };
+            }
+        }
+        else if (assignment === "BOTH") {
+            if (inMins <= S1_MAX_IN && outMins >= S2_MIN_OUT) {
+                const pay1 = Math.max(0, Number(s1) || 0);
+                const pay2 = Math.max(0, Number(s2) || 0);
+                return {
+                    shift1Completed: true,
+                    shift2Completed: true,
+                    shift1Pay: pay1,
+                    shift2Pay: pay2,
+                    dailyWage: pay1 + pay2,
+                    shiftBreakdown: "Both",
+                    missingPunch: false,
+                    pendingVerification: false,
+                    verificationStatus: "Verified",
+                    assignedShift: assignment,
+                    isLate: false,
+                    lateMinutes: 0,
+                };
+            }
+        }
+        if (options?.verificationStatus === "Verified" &&
+            options.approvedWage !== undefined) {
+            const approved = Math.max(0, Number(options.approvedWage) || 0);
+            return {
+                shift1Completed: approved > 0 && assignment !== "SHIFT_2",
+                shift2Completed: approved > 0 && assignment !== "SHIFT_1",
+                shift1Pay: assignment !== "SHIFT_2" ? approved : 0,
+                shift2Pay: assignment === "SHIFT_2" ? approved : 0,
+                dailyWage: approved,
+                shiftBreakdown: approved > 0 ? assignment : "None",
+                missingPunch: false,
+                pendingVerification: false,
+                verificationStatus: "Verified",
+                assignedShift: assignment,
+            };
+        }
+        const lateForMorning = (assignment === "SHIFT_1" || assignment === "BOTH") && inMins > S1_MAX_IN;
+        return {
+            shift1Completed: false,
+            shift2Completed: false,
+            shift1Pay: 0,
+            shift2Pay: 0,
+            dailyWage: 0,
+            shiftBreakdown: "Pending Verification",
+            missingPunch: false,
+            pendingVerification: true,
+            verificationStatus: "Pending",
+            assignedShift: assignment,
+            isLate: lateForMorning,
+            lateMinutes: lateForMorning ? inMins - S1_MAX_IN : 0,
+        };
+    }
     if (inMins === null || outMins === null || outMins <= inMins) {
         return {
             shift1Completed: false,
@@ -183,7 +338,7 @@ export function calculateShiftWage(checkIn, checkOut, status = "Present", rules 
 /**
  * Deduplicates raw punches by (employeeId, workDate) to guarantee one wage calculation per day.
  */
-export function calculateDailyWagesFromPunches(punches, rules = DEFAULT_SHIFT_WAGE_RULES) {
+export function calculateDailyWagesFromPunches(punches, rules = DEFAULT_SHIFT_WAGE_RULES, salaryByEmployee) {
     const grouped = new Map();
     for (const p of punches) {
         // UNKNOWN punches are preserved in logs but never generate check-in/check-out/wages
@@ -209,6 +364,14 @@ export function calculateDailyWagesFromPunches(punches, rules = DEFAULT_SHIFT_WA
             : "";
         const wage = calculateShiftWage(checkIn, checkOut, "Present", rules, {
             employeeId,
+            workDate,
+            employeeSalary: salaryByEmployee
+                ? salaryByEmployee.get(employeeId) ?? {
+                    shiftAssignment: null,
+                    shift1Salary: null,
+                    shift2Salary: null,
+                }
+                : undefined,
         });
         rows.push({
             employeeId,

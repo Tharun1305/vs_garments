@@ -46,9 +46,44 @@ export interface EmployeeRow {
   mappingStatus?: "Mapped" | "Unmapped";
   deviceStatus?: "Active" | "Inactive";
   rosterSource?: "Biometric" | "Manual";
+  shiftAssignment?: "SHIFT_1" | "SHIFT_2" | "BOTH" | null;
+  shift1Salary?: number | null;
+  shift2Salary?: number | null;
+  salaryEffectiveDate?: string | null;
+  salaryConfigured?: boolean;
+}
+
+function isSalaryConfigured(
+  assignment: "SHIFT_1" | "SHIFT_2" | "BOTH" | null,
+  s1: number | null,
+  s2: number | null
+): boolean {
+  if (!assignment) return false;
+  if (assignment === "SHIFT_1") return s1 !== null && Number.isFinite(s1);
+  if (assignment === "SHIFT_2") return s2 !== null && Number.isFinite(s2);
+  return (
+    s1 !== null &&
+    Number.isFinite(s1) &&
+    s2 !== null &&
+    Number.isFinite(s2)
+  );
 }
 
 function mapEmployeeRow(r: Record<string, unknown>): EmployeeRow {
+  const shiftAssignment =
+    r.shift_assignment === "SHIFT_1" ||
+    r.shift_assignment === "SHIFT_2" ||
+    r.shift_assignment === "BOTH"
+      ? r.shift_assignment
+      : null;
+  const shift1Salary = r.shift1_salary != null ? Number(r.shift1_salary) : null;
+  const shift2Salary = r.shift2_salary != null ? Number(r.shift2_salary) : null;
+  const salaryEffectiveDate = r.salary_effective_date_iso
+    ? String(r.salary_effective_date_iso)
+    : r.salary_effective_date
+      ? toIsoDate(r.salary_effective_date)
+      : null;
+
   return {
     id: String(r.id),
     rNo: r.r_no != null ? Number(r.r_no) : undefined,
@@ -69,6 +104,11 @@ function mapEmployeeRow(r: Record<string, unknown>): EmployeeRow {
       sick: Number(r.sick_leave_balance ?? 6),
       earned: Number(r.earned_leave_balance ?? 10),
     },
+    shiftAssignment,
+    shift1Salary,
+    shift2Salary,
+    salaryEffectiveDate,
+    salaryConfigured: isSalaryConfigured(shiftAssignment, shift1Salary, shift2Salary),
   };
 }
 
@@ -160,6 +200,10 @@ export const employeesRepo = {
               e.monthly_salary,
               e.status,
               e.shift,
+              e.shift_assignment,
+              e.shift1_salary,
+              e.shift2_salary,
+              TO_CHAR(e.salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date_iso,
               e.casual_leave_balance,
               e.sick_leave_balance,
               e.earned_leave_balance
@@ -175,6 +219,44 @@ export const employeesRepo = {
     const pool = requirePool();
     const res = await pool.query(`SELECT * FROM employees WHERE id = $1`, [id]);
     return res.rows[0] ? mapEmployeeRow(res.rows[0]) : null;
+  },
+
+  async updateSalary(
+    id: string,
+    input: {
+      shiftAssignment: "SHIFT_1" | "SHIFT_2" | "BOTH";
+      shift1Salary: number | null;
+      shift2Salary: number | null;
+      salaryEffectiveDate: string;
+    },
+    actor = "admin"
+  ): Promise<{ previous: EmployeeRow; updated: EmployeeRow } | null> {
+    const pool = requirePool();
+    const prevRes = await pool.query(`SELECT * FROM employees WHERE id = $1`, [id]);
+    if (!prevRes.rows[0]) return null;
+    const previous = mapEmployeeRow(prevRes.rows[0]);
+
+    const upd = await pool.query(
+      `UPDATE employees
+       SET shift_assignment = $1,
+           shift1_salary = $2,
+           shift2_salary = $3,
+           salary_effective_date = $4::date,
+           salary_updated_by = $5,
+           salary_updated_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $6
+       RETURNING *, TO_CHAR(salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date_iso`,
+      [
+        input.shiftAssignment,
+        input.shift1Salary,
+        input.shift2Salary,
+        input.salaryEffectiveDate,
+        actor,
+        id,
+      ]
+    );
+    return { previous, updated: mapEmployeeRow(upd.rows[0]) };
   },
 
   async create(emp: EmployeeRow): Promise<EmployeeRow> {
@@ -301,11 +383,22 @@ export interface AttendanceRow {
   verificationStatus: "Verified" | "Pending";
   approvedWage?: number;
   correctedByAdmin: boolean;
+  assignedShift?: "SHIFT_1" | "SHIFT_2" | "BOTH" | null;
+  autoCalculatedWage?: number;
+  correctionReason?: string;
+  correctedBy?: string;
+  correctedAt?: string;
 }
 
 function mapAttendanceRow(r: Record<string, unknown>): AttendanceRow {
   const date = toIsoDate(r.work_date_iso ?? r.work_date);
   const employeeId = String(r.employee_id);
+  const assignedShift =
+    r.assigned_shift === "SHIFT_1" ||
+    r.assigned_shift === "SHIFT_2" ||
+    r.assigned_shift === "BOTH"
+      ? r.assigned_shift
+      : null;
   return {
     id: `ATT-${date}-${employeeId}`,
     employeeId,
@@ -330,6 +423,14 @@ function mapAttendanceRow(r: Record<string, unknown>): AttendanceRow {
     verificationStatus: r.verification_status === "Pending" ? "Pending" : "Verified",
     approvedWage: r.approved_wage != null ? Number(r.approved_wage) : undefined,
     correctedByAdmin: Boolean(r.corrected_by_admin),
+    assignedShift,
+    autoCalculatedWage:
+      r.auto_calculated_wage != null
+        ? Number(r.auto_calculated_wage)
+        : Number(r.daily_wage || 0),
+    correctionReason: r.correction_reason ? String(r.correction_reason) : undefined,
+    correctedBy: r.corrected_by ? String(r.corrected_by) : undefined,
+    correctedAt: r.corrected_at ? new Date(String(r.corrected_at)).toISOString() : undefined,
   };
 }
 
@@ -420,6 +521,41 @@ export const attendanceRepo = {
       ]
     );
     return mapAttendanceRow(res.rows[0]);
+  },
+
+  async saveManualWageCorrection(
+    employeeId: string,
+    workDate: string,
+    input: { manualWage: number; reason?: string },
+    actor = "admin"
+  ): Promise<{ previous: AttendanceRow; updated: AttendanceRow } | null> {
+    const pool = requirePool();
+    const prevRes = await pool.query(
+      `SELECT *, TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date_iso
+       FROM attendance_wages
+       WHERE employee_id = $1 AND work_date = $2::date`,
+      [employeeId, workDate]
+    );
+    if (!prevRes.rows[0]) return null;
+    const previous = mapAttendanceRow(prevRes.rows[0]);
+
+    const upd = await pool.query(
+      `UPDATE attendance_wages
+       SET auto_calculated_wage = COALESCE(auto_calculated_wage, daily_wage),
+           approved_wage = $1,
+           daily_wage = $1,
+           corrected_by_admin = TRUE,
+           correction_reason = NULLIF(TRIM($2), ''),
+           corrected_by = $3,
+           corrected_at = NOW(),
+           verification_status = 'Verified',
+           pending_verification = FALSE,
+           updated_at = NOW()
+       WHERE employee_id = $4 AND work_date = $5::date
+       RETURNING *, TO_CHAR(work_date, 'YYYY-MM-DD') AS work_date_iso`,
+      [input.manualWage, input.reason || "", actor, employeeId, workDate]
+    );
+    return { previous, updated: mapAttendanceRow(upd.rows[0]) };
   },
 
   async listHolidays() {
@@ -664,7 +800,8 @@ export const leavesRepo = {
              ON CONFLICT (employee_id, work_date) DO UPDATE SET
                status = EXCLUDED.status,
                notes = EXCLUDED.notes,
-               updated_at = NOW()`,
+               updated_at = NOW()
+             WHERE attendance_wages.corrected_by_admin = FALSE`,
             [cur.employee_id, dStr, attStatus, `${cur.leave_type}: ${cur.reason}`]
           );
           cursor.setDate(cursor.getDate() + 1);

@@ -6,6 +6,8 @@ const CMD_OPTIONS_RRQ = 11;
 const CMD_AUTH = 1102;
 const CMD_GET_TIME = 201;
 const CMD_GET_FREE_SIZES = 50;
+const CMD_USER_WRQ = 8;
+const CMD_REFRESHDATA = 1013;
 const CMD_PREPARE_DATA = 1500;
 const CMD_DATA = 1501;
 const CMD_FREE_DATA = 1502;
@@ -16,10 +18,12 @@ const CMD_ACK_UNAUTH = 2005;
 export function mapVerifyMode(state) {
     switch (state) {
         case 0:
+        case 3:
             return "Password";
         case 1:
             return "Fingerprint";
         case 2:
+        case 4:
             return "Card";
         case 15:
             return "Face";
@@ -40,6 +44,26 @@ export function mapPunchType(inOutState) {
         default:
             return "UNKNOWN";
     }
+}
+export function sanitizeDeviceAsciiName(name) {
+    // X2008 72-byte user record reserves bytes 11..34 (24 bytes, NUL-terminated ASCII)
+    return name
+        .replace(/[^\x20-\x7E]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 23);
+}
+export function patchUserRecord72Name(raw72, newName) {
+    if (raw72.length !== 72) {
+        throw new Error(`Expected 72-byte user record, got ${raw72.length}`);
+    }
+    const copy = Buffer.from(raw72);
+    const asciiName = sanitizeDeviceAsciiName(newName);
+    copy.fill(0, 11, 35);
+    if (asciiName.length > 0) {
+        copy.write(asciiName, 11, 23, "ascii");
+    }
+    return copy;
 }
 function createChecksum(buf) {
     let chksum = 0;
@@ -367,14 +391,15 @@ export class EsslTcpClient {
             deviceTime: dt?.deviceTimeStr,
         };
     }
-    async getUsers() {
+    async getUsersRaw() {
         const req = Buffer.from([0x01, 0x09, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
         const buf = await this.readLargeData(req);
         const body = buf.subarray(4);
         const USER_PACKET_SIZE = 72;
         const users = [];
+        const rawRecords = new Map();
         for (let off = 0; off + USER_PACKET_SIZE <= body.length; off += USER_PACKET_SIZE) {
-            const rec = body.subarray(off, off + USER_PACKET_SIZE);
+            const rec = Buffer.from(body.subarray(off, off + USER_PACKET_SIZE));
             const uid = rec.readUInt16LE(0);
             const role = rec.readUInt8(2);
             const rawPassword = rec.subarray(3, 11).toString("ascii").split("\0")[0].trim();
@@ -385,9 +410,41 @@ export class EsslTcpClient {
             const userId = rec.subarray(48, 57).toString("ascii").split("\0")[0].trim();
             if (userId) {
                 users.push({ uid, role, userId, name, hasPassword, cardNumber });
+                rawRecords.set(userId, rec);
             }
         }
+        return { users, rawRecords };
+    }
+    async getUsers() {
+        const { users } = await this.getUsersRaw();
         return users;
+    }
+    /**
+     * Updates ONLY the 24-byte ASCII name field (bytes 11..34) of an existing user
+     * via CMD_USER_WRQ (8) + CMD_REFRESHDATA (1013), preserving uid, role, password,
+     * cardNumber, group/tz, userId, and all enrolled fingerprint/face templates.
+     * Reads the user back from the device to confirm the update.
+     */
+    async updateUserName(userId, newName) {
+        const { rawRecords } = await this.getUsersRaw();
+        const existingRec = rawRecords.get(userId.trim());
+        if (!existingRec) {
+            throw new Error(`Device user PIN ${userId} not found on eSSL machine`);
+        }
+        const patched = patchUserRecord72Name(existingRec, newName);
+        const wrRes = await this.exec(CMD_USER_WRQ, patched);
+        if (wrRes.cmd !== CMD_ACK_OK) {
+            throw new Error(`CMD_USER_WRQ rejected with cmd=${wrRes.cmd}`);
+        }
+        await this.exec(CMD_REFRESHDATA).catch(() => undefined);
+        const updatedUsers = await this.getUsers();
+        const readBack = updatedUsers.find((u) => u.userId === userId.trim());
+        if (!readBack) {
+            throw new Error(`Verification read-back failed: PIN ${userId} missing`);
+        }
+        const expectedName = sanitizeDeviceAsciiName(newName);
+        const verified = readBack.name === expectedName;
+        return { verified, user: readBack };
     }
     async getAttendances() {
         const req = Buffer.from([0x01, 0x0d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
@@ -429,9 +486,9 @@ export async function fetchAllFromEsslDevice(host = "192.168.1.201", port = 4370
     const client = new EsslTcpClient(host, port, commKey);
     try {
         await client.connect();
-        const info = await client.getInfo();
         const users = await client.getUsers();
-        const attendances = await client.getAttendances();
+        const info = await client.getInfo();
+        const attendances = info.logCounts > 0 ? await client.getAttendances() : [];
         return { info, users, attendances };
     }
     finally {

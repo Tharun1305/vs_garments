@@ -251,7 +251,8 @@ export const biometricRepo = {
               approved_wage = EXCLUDED.approved_wage,
               corrected_by_admin = EXCLUDED.corrected_by_admin,
               notes = EXCLUDED.notes,
-              updated_at = NOW()`,
+              updated_at = NOW()
+            WHERE attendance_wages.corrected_by_admin = FALSE`,
             [
               rec.employeeId,
               rec.date,

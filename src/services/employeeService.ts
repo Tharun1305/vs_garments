@@ -1,4 +1,4 @@
-import { syncMutation } from "@/services/apiClient";
+import { apiRequest, syncMutation } from "@/services/apiClient";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
 import type { Employee } from "@/types";
 
@@ -78,6 +78,29 @@ export const employeeService = {
       body: JSON.stringify(updatedEmployee),
     });
     return updatedEmployee;
+  },
+
+  async updateSalarySettings(
+    id: string,
+    payload: {
+      shiftAssignment: "SHIFT_1" | "SHIFT_2" | "BOTH";
+      shift1Salary: number | null;
+      shift2Salary: number | null;
+      salaryEffectiveDate: string;
+    }
+  ): Promise<Employee> {
+    const updated = await apiRequest<Employee>(
+      `/employees/${encodeURIComponent(id)}/salary`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    );
+    const next = this.getAll().map((emp) =>
+      emp.id === id ? { ...emp, ...updated } : emp
+    );
+    storageService.set(STORAGE_KEYS.EMPLOYEES, next);
+    return updated;
   },
 
   remove(id: string): void {

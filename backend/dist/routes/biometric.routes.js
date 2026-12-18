@@ -7,7 +7,7 @@ import { requireAuth, requireRole } from "../middleware/auth.js";
 import { getBiometricStoreStatus, getWeeklyReportsFromStore, parseEsslRawText, processAndStoreEsslPunches, syncStateToStore, verifyAndRecalculateAttendance, } from "../services/esslSyncService.js";
 import { syncEsslDeviceToDatabase, } from "../services/esslDeviceSync.js";
 import { testEsslDeviceConnection } from "../services/esslTcpClient.js";
-import { listDeviceUsersFromPostgres, mapDeviceUserToEmployee, syncDeviceUsersToPostgres, } from "../services/esslUserSync.js";
+import { listDeviceUsersFromPostgres, mapDeviceUserToEmployee, registerAndLinkDeviceUser, registerAllUnmappedDeviceUsers, syncDeviceUsersToPostgres, } from "../services/esslUserSync.js";
 import { DEFAULT_SHIFT_WAGE_RULES, calculateDailyWagesFromPunches, } from "../services/wageCalculator.js";
 export const biometricRouter = Router();
 /**
@@ -469,6 +469,43 @@ biometricRouter.get("/device-users", adminOnly, async (req, res, next) => {
         next(err);
     }
 });
+biometricRouter.post("/device-users/register-all", adminOnly, async (req, res, next) => {
+    try {
+        const actor = req.user?.username || "admin";
+        const result = await registerAllUnmappedDeviceUsers(actor);
+        res.json(result);
+    }
+    catch (err) {
+        if (err instanceof Error && err.message === "POSTGRES_UNAVAILABLE") {
+            res.status(503).json({ error: "PostgreSQL unavailable" });
+            return;
+        }
+        next(err);
+    }
+});
+biometricRouter.post("/device-users/:id/register", adminOnly, async (req, res, next) => {
+    const rowId = Number(req.params.id);
+    if (!Number.isInteger(rowId) || rowId <= 0) {
+        res.status(400).json({ error: "Valid device user id is required" });
+        return;
+    }
+    try {
+        const actor = req.user?.username || "admin";
+        const result = await registerAndLinkDeviceUser(rowId, actor);
+        res.json(result);
+    }
+    catch (err) {
+        if (err instanceof Error && err.message === "POSTGRES_UNAVAILABLE") {
+            res.status(503).json({ error: "PostgreSQL unavailable" });
+            return;
+        }
+        if (err instanceof Error && err.message === "DEVICE_USER_NOT_FOUND") {
+            res.status(404).json({ error: "Device user not found" });
+            return;
+        }
+        next(err);
+    }
+});
 biometricRouter.post("/device-users/:id/map", adminOnly, async (req, res, next) => {
     const rowId = Number(req.params.id);
     const employeeId = typeof req.body?.employeeId === "string" ? req.body.employeeId.trim() : "";
@@ -501,8 +538,8 @@ biometricRouter.patch("/device-users/:id/name", adminOnly, async (req, res, next
     const displayName = typeof req.body?.adminDisplayName === "string"
         ? req.body.adminDisplayName.trim()
         : "";
-    if (!Number.isInteger(rowId) || rowId <= 0 || displayName.length > 120) {
-        res.status(400).json({ error: "Valid device user id and adminDisplayName (<=120 chars) required" });
+    if (!Number.isInteger(rowId) || rowId <= 0 || !displayName || displayName.length > 120) {
+        res.status(400).json({ error: "Valid device user id and non-empty adminDisplayName (<=120 chars) required" });
         return;
     }
     try {
@@ -511,10 +548,99 @@ biometricRouter.patch("/device-users/:id/name", adminOnly, async (req, res, next
             res.status(503).json({ error: "PostgreSQL unavailable" });
             return;
         }
+        const actor = req.user?.username || "admin";
         const upd = await pool.query(`UPDATE biometric_device_users
-       SET admin_display_name = NULLIF($1, ''), updated_at = NOW()
-       WHERE id = $2
-       RETURNING id, biometric_pin AS "biometricPin", admin_display_name AS "adminDisplayName"`, [displayName, rowId]);
+       SET admin_display_name = $1,
+           device_sync_status = 'pending',
+           device_sync_error = NULL,
+           name_updated_by = $2,
+           name_updated_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $3
+       RETURNING id, biometric_pin AS "biometricPin", device_name AS "deviceName",
+                 admin_display_name AS "adminDisplayName",
+                 device_sync_status AS "deviceSyncStatus",
+                 name_updated_by AS "nameUpdatedBy",
+                 name_updated_at AS "nameUpdatedAt"`, [displayName, actor, rowId]);
+        if (upd.rowCount === 0) {
+            res.status(404).json({ error: "Device user not found" });
+            return;
+        }
+        await pool
+            .query(`INSERT INTO audit_logs (actor, action, entity_type, entity_id, details)
+         VALUES ($1, 'BIOMETRIC_USER_NAME_UPDATED', 'biometric_device_user', $2, $3::jsonb)`, [
+            actor,
+            String(rowId),
+            JSON.stringify({
+                biometricPin: upd.rows[0].biometricPin,
+                adminDisplayName: displayName,
+                deviceSyncStatus: "pending",
+            }),
+        ])
+            .catch(() => undefined);
+        res.json({ ok: true, user: upd.rows[0] });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+biometricRouter.get("/pending-name-updates", agentOrAdmin, async (_req, res, next) => {
+    try {
+        const pool = db.getPool();
+        if (!pool) {
+            res.status(503).json({ error: "PostgreSQL unavailable" });
+            return;
+        }
+        const q = await pool.query(`SELECT id, device_id AS "deviceId", device_uid AS "deviceUid",
+              biometric_pin AS "biometricPin", device_name AS "deviceName",
+              admin_display_name AS "adminDisplayName",
+              device_sync_status AS "deviceSyncStatus"
+       FROM biometric_device_users
+       WHERE device_status = 'Active'
+         AND admin_display_name IS NOT NULL
+         AND TRIM(admin_display_name) <> ''
+         AND device_sync_status IN ('pending', 'failed')
+       ORDER BY name_updated_at ASC NULLS LAST, id ASC`);
+        res.json({ updates: q.rows });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+const nameSyncResultSchema = z.object({
+    status: z.enum(["synced", "failed"]),
+    deviceName: z.string().max(120).optional(),
+    error: z.string().max(500).optional(),
+});
+biometricRouter.post("/device-users/:id/name-sync-result", agentOrAdmin, async (req, res, next) => {
+    const rowId = Number(req.params.id);
+    const parsed = nameSyncResultSchema.safeParse(req.body);
+    if (!Number.isInteger(rowId) || rowId <= 0 || !parsed.success) {
+        res.status(400).json({ error: "Valid device user id and sync result payload required" });
+        return;
+    }
+    try {
+        const pool = db.getPool();
+        if (!pool) {
+            res.status(503).json({ error: "PostgreSQL unavailable" });
+            return;
+        }
+        const { status, deviceName, error } = parsed.data;
+        const upd = await pool.query(status === "synced"
+            ? `UPDATE biometric_device_users
+           SET device_sync_status = 'synced',
+               device_sync_error = NULL,
+               device_synced_at = NOW(),
+               device_name = COALESCE(NULLIF(TRIM($1), ''), device_name),
+               updated_at = NOW()
+           WHERE id = $2
+           RETURNING id, biometric_pin AS "biometricPin", device_sync_status AS "deviceSyncStatus"`
+            : `UPDATE biometric_device_users
+           SET device_sync_status = 'failed',
+               device_sync_error = $1,
+               updated_at = NOW()
+           WHERE id = $2
+           RETURNING id, biometric_pin AS "biometricPin", device_sync_status AS "deviceSyncStatus"`, [status === "synced" ? (deviceName ?? "") : (error || "Device write failed"), rowId]);
         if (upd.rowCount === 0) {
             res.status(404).json({ error: "Device user not found" });
             return;

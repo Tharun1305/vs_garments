@@ -1,6 +1,6 @@
 import { db } from "../config/database.js";
 import type { EsslDeviceUser } from "./esslTcpClient.js";
-import { calculateDailyWagesFromPunches } from "./wageCalculator.js";
+import { upsertAttendanceWagesFromPunches } from "./esslSyncService.js";
 
 export interface EmployeeMatchTarget {
   id: string;
@@ -389,46 +389,7 @@ async function recalculateEmployeeAttendanceInTx(
     }
   }
 
-  const calculated = calculateDailyWagesFromPunches(punchesForCalc);
-  for (const row of calculated) {
-    await client.query(
-      `INSERT INTO attendance_wages (
-         employee_id, work_date, check_in, check_out, status, source,
-         shift1_completed, shift2_completed, shift1_pay, shift2_pay,
-         daily_wage, shift_breakdown, missing_punch, pending_verification,
-         verification_status, updated_at
-       ) VALUES ($1,$2,$3,$4,'Present','Biometric',$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
-       ON CONFLICT (employee_id, work_date) DO UPDATE SET
-         check_in = EXCLUDED.check_in,
-         check_out = EXCLUDED.check_out,
-         shift1_completed = EXCLUDED.shift1_completed,
-         shift2_completed = EXCLUDED.shift2_completed,
-         shift1_pay = EXCLUDED.shift1_pay,
-         shift2_pay = EXCLUDED.shift2_pay,
-         daily_wage = EXCLUDED.daily_wage,
-         shift_breakdown = EXCLUDED.shift_breakdown,
-         missing_punch = EXCLUDED.missing_punch,
-         pending_verification = EXCLUDED.pending_verification,
-         verification_status = EXCLUDED.verification_status,
-         updated_at = NOW()
-       WHERE attendance_wages.corrected_by_admin = FALSE`,
-      [
-        row.employeeId,
-        row.workDate,
-        row.checkIn,
-        row.checkOut,
-        row.shift1Completed,
-        row.shift2Completed,
-        row.shift1Pay,
-        row.shift2Pay,
-        row.dailyWage,
-        row.shiftBreakdown,
-        row.missingPunch,
-        row.pendingVerification,
-        row.verificationStatus,
-      ]
-    );
-  }
+  const calculated = await upsertAttendanceWagesFromPunches(client, punchesForCalc);
   return calculated.length;
 }
 

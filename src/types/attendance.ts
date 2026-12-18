@@ -50,6 +50,11 @@ export interface AttendanceRecord {
   verificationStatus?: VerificationStatus;
   approvedWage?: number;
   correctedByAdmin?: boolean;
+  assignedShift?: "SHIFT_1" | "SHIFT_2" | "BOTH" | null;
+  autoCalculatedWage?: number;
+  correctionReason?: string;
+  correctedBy?: string;
+  correctedAt?: string;
 }
 
 export interface WeeklyDayCell {

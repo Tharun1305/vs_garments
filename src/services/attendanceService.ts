@@ -1,5 +1,5 @@
 import { getInitialHolidays } from "@/data/attendance";
-import { syncMutation } from "@/services/apiClient";
+import { apiRequest, syncMutation } from "@/services/apiClient";
 import { employeeService } from "@/services/employeeService";
 import { settingsService } from "@/services/settingsService";
 import { STORAGE_KEYS, storageService } from "@/services/storageService";
@@ -181,6 +181,27 @@ export const attendanceService = {
       verificationStatus: "Verified",
       approvedWage,
     });
+  },
+
+  async saveManualWageCorrection(
+    employeeId: string,
+    workDate: string,
+    manualWage: number,
+    reason?: string
+  ): Promise<AttendanceRecord> {
+    const updated = await apiRequest<AttendanceRecord>(
+      `/attendance/${encodeURIComponent(employeeId)}/${encodeURIComponent(workDate)}/manual-wage`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ manualWage, reason }),
+      }
+    );
+    const all = this.getAll();
+    const next = all.map((r) =>
+      r.employeeId === employeeId && r.date === workDate ? { ...r, ...updated } : r
+    );
+    storageService.set(STORAGE_KEYS.ATTENDANCE, next);
+    return updated;
   },
 
   markRemainingPresent(date: string): number {

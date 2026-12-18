@@ -105,8 +105,25 @@ const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
         </div>
       </TableCell>
       <TableCell className="whitespace-nowrap">{emp.phone}</TableCell>
-      <TableCell className="font-semibold whitespace-nowrap text-[#3478F6]">
-        {formatCurrencyINR(earnedWage)}
+      <TableCell className="whitespace-nowrap">
+        <div className="font-semibold text-[#3478F6]">
+          {formatCurrencyINR(earnedWage)}
+        </div>
+        {emp.mappingStatus === "Mapped" && (
+          emp.salaryConfigured ? (
+            <div className="text-[11px] text-muted-foreground">
+              {emp.shiftAssignment === "BOTH"
+                ? `Both (₹${emp.shift1Salary ?? 0} + ₹${emp.shift2Salary ?? 0})`
+                : emp.shiftAssignment === "SHIFT_1"
+                  ? `Shift 1 (₹${emp.shift1Salary ?? 0})`
+                  : `Shift 2 (₹${emp.shift2Salary ?? 0})`}
+            </div>
+          ) : (
+            <Badge variant="warning" className="mt-0.5 text-[10px]">
+              Pending Salary Setup
+            </Badge>
+          )
+        )}
       </TableCell>
       <TableCell>
         <EmployeeStatusBadge status={emp.status} />
@@ -190,11 +207,20 @@ const EmployeeMobileCard = React.memo<EmployeeItemProps>(
           </div>
           <EmployeeStatusBadge status={emp.status} />
         </div>
-        <div className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
-          <span>{emp.phone}</span>
-          <span className="font-semibold text-[#3478F6]">
-            {formatCurrencyINR(earnedWage)}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+          <span>{emp.phone || "-"}</span>
+          <div className="text-right">
+            <span className="font-semibold text-[#3478F6]">
+              {formatCurrencyINR(earnedWage)}
+            </span>
+            {emp.mappingStatus === "Mapped" && !emp.salaryConfigured && (
+              <div>
+                <Badge variant="warning" className="text-[10px]">
+                  Pending Salary Setup
+                </Badge>
+              </div>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap gap-2 pt-1">
           {emp.mappingStatus === "Unmapped" ? (

@@ -217,6 +217,62 @@ hrmsRouter.post("/employees", async (req: AuthenticatedRequest, res, next) => {
   }
 });
 
+const salarySettingsSchema = z.object({
+  shiftAssignment: z.enum(["SHIFT_1", "SHIFT_2", "BOTH"]),
+  shift1Salary: z.number().finite().min(0).nullable(),
+  shift2Salary: z.number().finite().min(0).nullable(),
+  salaryEffectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+hrmsRouter.patch("/employees/:id/salary", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const parsed = salarySettingsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid salary configuration", details: parsed.error.flatten() });
+      return;
+    }
+    const { shiftAssignment, shift1Salary, shift2Salary, salaryEffectiveDate } = parsed.data;
+    if (
+      (shiftAssignment === "SHIFT_1" && shift1Salary === null) ||
+      (shiftAssignment === "SHIFT_2" && shift2Salary === null) ||
+      (shiftAssignment === "BOTH" && (shift1Salary === null || shift2Salary === null))
+    ) {
+      res.status(400).json({ error: "Required shift salary amount must be provided for the selected shift assignment" });
+      return;
+    }
+
+    const actor = req.user?.username || "admin";
+    const result = await employeesRepo.updateSalary(
+      String(req.params.id),
+      { shiftAssignment, shift1Salary, shift2Salary, salaryEffectiveDate },
+      actor
+    );
+    if (!result) {
+      res.status(404).json({ error: "Employee not found" });
+      return;
+    }
+    await logAudit({
+      actor,
+      action: "UPDATE_SALARY",
+      entityType: "employee",
+      entityId: result.updated.id,
+      details: {
+        oldShiftAssignment: result.previous.shiftAssignment ?? null,
+        oldShift1Salary: result.previous.shift1Salary ?? null,
+        oldShift2Salary: result.previous.shift2Salary ?? null,
+        newShiftAssignment: result.updated.shiftAssignment ?? null,
+        newShift1Salary: result.updated.shift1Salary ?? null,
+        newShift2Salary: result.updated.shift2Salary ?? null,
+        effectiveDate: salaryEffectiveDate,
+      },
+    });
+    res.json(result.updated);
+  } catch (err) {
+    if (handlePgError(err, res)) return;
+    next(err);
+  }
+});
+
 hrmsRouter.put("/employees/:id", async (req: AuthenticatedRequest, res, next) => {
   try {
     const parsed = employeeSchema.partial().safeParse(req.body);
@@ -362,6 +418,53 @@ hrmsRouter.post("/attendance/bulk", async (req: AuthenticatedRequest, res, next)
     next(err);
   }
 });
+
+const manualWageCorrectionSchema = z.object({
+  manualWage: z.number().finite().min(0),
+  reason: z.string().max(500).optional(),
+});
+
+hrmsRouter.patch(
+  "/attendance/:employeeId/:workDate/manual-wage",
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const parsed = manualWageCorrectionSchema.safeParse(req.body);
+      if (!parsed.success || !/^\d{4}-\d{2}-\d{2}$/.test(String(req.params.workDate))) {
+        res.status(400).json({ error: "Valid manualWage (>= 0) and workDate (YYYY-MM-DD) required" });
+        return;
+      }
+      const actor = req.user?.username || "admin";
+      const result = await attendanceRepo.saveManualWageCorrection(
+        String(req.params.employeeId),
+        String(req.params.workDate),
+        parsed.data,
+        actor
+      );
+      if (!result) {
+        res.status(404).json({ error: "Attendance record not found" });
+        return;
+      }
+      await logAudit({
+        actor,
+        action: "MANUAL_WAGE_CORRECTION",
+        entityType: "attendance",
+        entityId: result.updated.id,
+        details: {
+          employeeId: result.updated.employeeId,
+          workDate: result.updated.date,
+          autoCalculatedWage: result.updated.autoCalculatedWage ?? 0,
+          oldPayableWage: result.previous.dailyWage,
+          newPayableWage: result.updated.dailyWage,
+          reason: parsed.data.reason || null,
+        },
+      });
+      res.json(result.updated);
+    } catch (err) {
+      if (handlePgError(err, res)) return;
+      next(err);
+    }
+  }
+);
 
 hrmsRouter.get("/attendance/holidays", async (_req, res, next) => {
   try {

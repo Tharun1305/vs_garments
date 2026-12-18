@@ -1,6 +1,80 @@
 import { db } from "../config/database.js";
 import { biometricRepo, } from "../db/biometric.repo.js";
-import { calculateDailyWagesFromPunches, calculateShiftWage, } from "./wageCalculator.js";
+import { DEFAULT_SHIFT_WAGE_RULES, calculateDailyWagesFromPunches, calculateShiftWage, } from "./wageCalculator.js";
+export async function loadEmployeeSalaryMap(client, employeeIds) {
+    const map = new Map();
+    if (employeeIds.length === 0)
+        return map;
+    const res = await client.query(`SELECT id,
+            shift_assignment,
+            shift1_salary,
+            shift2_salary,
+            TO_CHAR(salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date
+     FROM employees
+     WHERE id = ANY($1::text[])`, [employeeIds]);
+    for (const r of res.rows) {
+        map.set(r.id, {
+            shiftAssignment: r.shift_assignment ?? null,
+            shift1Salary: r.shift1_salary != null ? Number(r.shift1_salary) : null,
+            shift2Salary: r.shift2_salary != null ? Number(r.shift2_salary) : null,
+            salaryEffectiveDate: r.salary_effective_date ?? null,
+        });
+    }
+    return map;
+}
+export async function upsertAttendanceWagesFromPunches(client, punchesForCalc) {
+    if (punchesForCalc.length === 0)
+        return [];
+    const empIds = Array.from(new Set(punchesForCalc.map((p) => p.employeeId)));
+    const salaryMap = await loadEmployeeSalaryMap(client, empIds);
+    const calculated = calculateDailyWagesFromPunches(punchesForCalc, DEFAULT_SHIFT_WAGE_RULES, salaryMap);
+    for (const row of calculated) {
+        await client.query(`INSERT INTO attendance_wages (
+         employee_id, work_date, check_in, check_out, status, source,
+         is_late, late_minutes,
+         shift1_completed, shift2_completed, shift1_pay, shift2_pay,
+         daily_wage, auto_calculated_wage, shift_breakdown, missing_punch, pending_verification,
+         verification_status, assigned_shift, updated_at
+       ) VALUES ($1,$2,$3,$4,'Present','Biometric',$5,$6,$7,$8,$9,$10,$11,$17,$12,$13,$14,$15,$16,NOW())
+       ON CONFLICT (employee_id, work_date) DO UPDATE SET
+         check_in = EXCLUDED.check_in,
+         check_out = EXCLUDED.check_out,
+         is_late = EXCLUDED.is_late,
+         late_minutes = EXCLUDED.late_minutes,
+         shift1_completed = EXCLUDED.shift1_completed,
+         shift2_completed = EXCLUDED.shift2_completed,
+         shift1_pay = EXCLUDED.shift1_pay,
+         shift2_pay = EXCLUDED.shift2_pay,
+         daily_wage = EXCLUDED.daily_wage,
+         auto_calculated_wage = EXCLUDED.auto_calculated_wage,
+         shift_breakdown = EXCLUDED.shift_breakdown,
+         missing_punch = EXCLUDED.missing_punch,
+         pending_verification = EXCLUDED.pending_verification,
+         verification_status = EXCLUDED.verification_status,
+         assigned_shift = EXCLUDED.assigned_shift,
+         updated_at = NOW()
+       WHERE attendance_wages.corrected_by_admin = FALSE`, [
+            row.employeeId,
+            row.workDate,
+            row.checkIn,
+            row.checkOut,
+            Boolean(row.isLate),
+            Number(row.lateMinutes || 0),
+            row.shift1Completed,
+            row.shift2Completed,
+            row.shift1Pay,
+            row.shift2Pay,
+            row.dailyWage,
+            row.shiftBreakdown,
+            row.missingPunch,
+            row.pendingVerification,
+            row.verificationStatus,
+            row.assignedShift ?? null,
+            row.dailyWage,
+        ]);
+    }
+    return calculated;
+}
 /**
  * Parses eSSL ADMS / USB .dat / CSV attendance export lines into normalized punches.
  * Supports formats:
@@ -34,6 +108,9 @@ export function parseEsslRawText(rawText) {
                     ? "IN"
                     : "UNKNOWN";
             const verifyMode = parts[3] || "Unknown";
+            const rawInOut = parts[4] !== undefined && parts[4] !== "" && /^\d+$/.test(parts[4])
+                ? Number(parts[4])
+                : undefined;
             punches.push({
                 employeeId,
                 workDate: dtMatch[1],
@@ -41,6 +118,7 @@ export function parseEsslRawText(rawText) {
                 second: dtMatch[3] ? Number(dtMatch[3]) : 0,
                 punchType,
                 verifyMode,
+                inOutState: rawInOut,
             });
             continue;
         }
@@ -104,12 +182,26 @@ export async function processAndStoreEsslPunches(punches, deviceId = "ESSL-VSG-0
         const client = await pool.connect();
         try {
             await client.query("BEGIN");
-            // 1. Insert mapped punches idempotently inside the single transaction
-            for (const p of mapped) {
+            // 1. Insert mapped punches idempotently inside the single transaction (chronological pairing for inOutState=255)
+            const sortedMapped = [...mapped].sort((a, b) => `${a.workDate} ${a.time}:${String(a.second ?? 0).padStart(2, "0")}`.localeCompare(`${b.workDate} ${b.time}:${String(b.second ?? 0).padStart(2, "0")}`));
+            const VALID_WALKUP_MODES = new Set(["Fingerprint", "Face", "Card", "Password"]);
+            for (const p of sortedMapped) {
                 const sec = String(p.second ?? 0).padStart(2, "0");
                 const punchTime = `${p.workDate} ${p.time.slice(0, 5)}:${sec}+05:30`;
-                const pType = p.punchType === "OUT" ? "OUT" : p.punchType === "IN" ? "IN" : "UNKNOWN";
+                let pType = p.punchType === "OUT" ? "OUT" : p.punchType === "IN" ? "IN" : "UNKNOWN";
                 const vMode = p.verifyMode || "Unknown";
+                if (pType === "UNKNOWN" &&
+                    p.inOutState === 255 &&
+                    VALID_WALKUP_MODES.has(vMode)) {
+                    const prior = await client.query(`SELECT count(*)::int AS cnt
+             FROM biometric_punch_logs
+             WHERE employee_id = $1
+               AND TO_CHAR(punch_time AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') = $2
+               AND punch_time < $3::timestamptz
+               AND punch_type IN ('IN', 'OUT')`, [p.employeeId, p.workDate, punchTime]);
+                    pType = (prior.rows[0]?.cnt || 0) === 0 ? "IN" : "OUT";
+                }
+                p.punchType = pType;
                 const ins = await client.query(`INSERT INTO biometric_punch_logs (device_id, employee_id, biometric_id, punch_time, punch_type, verify_mode)
            VALUES ($1, $2, $2, $3::timestamptz, $4, $5)
            ON CONFLICT (device_id, employee_id, punch_time) DO NOTHING`, [deviceId, p.employeeId, punchTime, pType, vMode]);
@@ -124,6 +216,9 @@ export async function processAndStoreEsslPunches(punches, deviceId = "ESSL-VSG-0
                 const punchTime = `${u.workDate} ${u.time.slice(0, 5)}:${sec}+05:30`;
                 const pType = u.punchType === "OUT" ? "OUT" : u.punchType === "IN" ? "IN" : "UNKNOWN";
                 const vMode = u.verifyMode || "Unknown";
+                const unmappedLabel = u.inOutState === 255
+                    ? `Unmapped PIN #${u.employeeId} (inOutState=255)`
+                    : `Unmapped PIN #${u.employeeId}`;
                 const ins = await client.query(`INSERT INTO biometric_punch_logs (device_id, employee_id, biometric_id, punch_time, punch_type, verify_mode, employee_name)
            VALUES ($1, $2, $3, $4::timestamptz, $5, $6, $7)
            ON CONFLICT (device_id, employee_id, punch_time) DO NOTHING`, [
@@ -133,7 +228,7 @@ export async function processAndStoreEsslPunches(punches, deviceId = "ESSL-VSG-0
                     punchTime,
                     pType,
                     vMode,
-                    `Unmapped PIN #${u.employeeId}`,
+                    unmappedLabel,
                 ]);
                 if ((ins.rowCount || 0) > 0)
                     persisted++;
@@ -163,44 +258,7 @@ export async function processAndStoreEsslPunches(punches, deviceId = "ESSL-VSG-0
                 }));
                 punchesForCalc = merged;
             }
-            const calculated = calculateDailyWagesFromPunches(punchesForCalc);
-            // 4. Upsert attendance_wages protecting corrected_by_admin = TRUE
-            for (const row of calculated) {
-                await client.query(`INSERT INTO attendance_wages (
-             employee_id, work_date, check_in, check_out, status, source,
-             shift1_completed, shift2_completed, shift1_pay, shift2_pay,
-             daily_wage, shift_breakdown, missing_punch, pending_verification,
-             verification_status, updated_at
-           ) VALUES ($1,$2,$3,$4,'Present','Biometric',$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
-           ON CONFLICT (employee_id, work_date) DO UPDATE SET
-             check_in = EXCLUDED.check_in,
-             check_out = EXCLUDED.check_out,
-             shift1_completed = EXCLUDED.shift1_completed,
-             shift2_completed = EXCLUDED.shift2_completed,
-             shift1_pay = EXCLUDED.shift1_pay,
-             shift2_pay = EXCLUDED.shift2_pay,
-             daily_wage = EXCLUDED.daily_wage,
-             shift_breakdown = EXCLUDED.shift_breakdown,
-             missing_punch = EXCLUDED.missing_punch,
-             pending_verification = EXCLUDED.pending_verification,
-             verification_status = EXCLUDED.verification_status,
-             updated_at = NOW()
-           WHERE attendance_wages.corrected_by_admin = FALSE`, [
-                    row.employeeId,
-                    row.workDate,
-                    row.checkIn,
-                    row.checkOut,
-                    row.shift1Completed,
-                    row.shift2Completed,
-                    row.shift1Pay,
-                    row.shift2Pay,
-                    row.dailyWage,
-                    row.shiftBreakdown,
-                    row.missingPunch,
-                    row.pendingVerification,
-                    row.verificationStatus,
-                ]);
-            }
+            const calculated = await upsertAttendanceWagesFromPunches(client, punchesForCalc);
             await client.query("COMMIT");
             return {
                 processed: calculated,
