@@ -107,6 +107,9 @@ export const BiometricPage: React.FC = () => {
   }>({ mapped: [], unmapped: [], summary: { total: 0, mapped: 0, unmapped: 0, inactive: 0 } });
   const [mappingSelections, setMappingSelections] = useState<Record<number, string>>({});
   const [mappingBusyId, setMappingBusyId] = useState<number | null>(null);
+  const [editingNameUser, setEditingNameUser] = useState<BiometricDeviceUserRow | null>(null);
+  const [editNameValue, setEditNameValue] = useState("");
+  const [savingName, setSavingName] = useState(false);
 
   const allEmployees = useMemo(() => {
     void refreshTick;
@@ -297,6 +300,67 @@ export const BiometricPage: React.FC = () => {
     }
   };
 
+  const openEditNameModal = (u: BiometricDeviceUserRow) => {
+    setEditingNameUser(u);
+    setEditNameValue(u.adminDisplayName || u.deviceName || "");
+  };
+
+  const handleSaveUserName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingNameUser) return;
+    const trimmed = editNameValue.trim();
+    if (!trimmed) {
+      showToast("Please enter a valid employee name", "error");
+      return;
+    }
+    setSavingName(true);
+    try {
+      await biometricService.updateDeviceUserName(editingNameUser.id, trimmed);
+      showToast(
+        `Saved name "${trimmed}" for PIN ${editingNameUser.biometricPin} (Pending sync to eSSL X2008)`,
+        "success"
+      );
+      setEditingNameUser(null);
+      await refreshAgentStatus();
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Failed to update employee name",
+        "error"
+      );
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const adminDeviceUsers = useMemo(
+    () =>
+      [...deviceUsersData.mapped, ...deviceUsersData.unmapped].filter(
+        (u) => u.privilege !== 0
+      ),
+    [deviceUsersData]
+  );
+
+  const renderDeviceRoleLabel = (privilege: number) => {
+    if (privilege === 14) return "Super Admin";
+    if (privilege > 0) return `Admin (${privilege})`;
+    return "User";
+  };
+
+  const renderNameSyncBadge = (u: BiometricDeviceUserRow) => {
+    const st = u.deviceSyncStatus || "synced";
+    if (st === "pending") {
+      return <Badge variant="warning">Sync Pending</Badge>;
+    }
+    if (st === "failed") {
+      return (
+        <Badge variant="destructive" title={u.deviceSyncError || "Device sync failed"}>
+          Sync Failed
+        </Badge>
+      );
+    }
+    return <Badge variant="success">Synced</Badge>;
+  };
+
   useEffect(() => {
     void refreshAgentStatus();
     const id = setInterval(() => {
@@ -462,6 +526,51 @@ export const BiometricPage: React.FC = () => {
           </form>
         </CardContent>
       </Card>
+
+      <Dialog
+        open={Boolean(editingNameUser)}
+        onOpenChange={(open) => {
+          if (!open) setEditingNameUser(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Edit Biometric User Name (PIN #{editingNameUser?.biometricPin})
+            </DialogTitle>
+            <DialogDescription>
+              Updates the website display name and queues a name-only sync to the
+              eSSL X2008 machine (max 23 ASCII characters on device). Existing PIN,
+              fingerprint, and face templates are preserved.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleSaveUserName(e)} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="biometric-user-name-input">Employee Name</Label>
+              <Input
+                id="biometric-user-name-input"
+                value={editNameValue}
+                onChange={(e) => setEditNameValue(e.target.value)}
+                maxLength={120}
+                placeholder="Enter employee name"
+                autoFocus
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingNameUser(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingName}>
+                {savingName ? "Saving..." : "Save & Queue Sync"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Single ESSL Device Card */}
       <div className="grid grid-cols-1 gap-4">
@@ -648,6 +757,9 @@ export const BiometricPage: React.FC = () => {
               <Badge variant="warning">
                 Unmapped: {deviceUsersData.summary.unmapped}
               </Badge>
+              <Badge variant="secondary">
+                Admins: {adminDeviceUsers.length}
+              </Badge>
               {deviceUsersData.summary.inactive > 0 && (
                 <Badge variant="secondary">
                   Inactive: {deviceUsersData.summary.inactive}
@@ -663,6 +775,9 @@ export const BiometricPage: React.FC = () => {
               </TabsTrigger>
               <TabsTrigger value="unmapped">
                 Unmapped Users ({deviceUsersData.unmapped.length})
+              </TabsTrigger>
+              <TabsTrigger value="admins">
+                Admins / Super Admins ({adminDeviceUsers.length})
               </TabsTrigger>
             </TabsList>
 
@@ -691,11 +806,13 @@ export const BiometricPage: React.FC = () => {
                     <TableHeader>
                       <TableRow>
                         <TableHead>PIN</TableHead>
-                        <TableHead>Device Name</TableHead>
+                        <TableHead>UID</TableHead>
+                        <TableHead>Display / Device Name</TableHead>
                         <TableHead>HRMS Employee</TableHead>
-                        <TableHead>Privilege</TableHead>
+                        <TableHead>Role</TableHead>
                         <TableHead>Auth</TableHead>
-                        <TableHead>Status</TableHead>
+                        <TableHead>Device Sync</TableHead>
+                        <TableHead>Actions</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -704,18 +821,28 @@ export const BiometricPage: React.FC = () => {
                           <TableCell className="font-semibold text-primary">
                             {u.biometricPin}
                           </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {u.deviceUid}
+                          </TableCell>
                           <TableCell>
-                            {u.deviceName || (
-                              <span className="italic text-muted-foreground">
-                                Device User #{u.biometricPin}
-                              </span>
+                            <div className="font-medium">
+                              {u.adminDisplayName || u.deviceName || (
+                                <span className="italic text-muted-foreground">
+                                  Device User #{u.biometricPin}
+                                </span>
+                              )}
+                            </div>
+                            {u.adminDisplayName && u.deviceName && u.adminDisplayName !== u.deviceName && (
+                              <div className="text-[11px] text-muted-foreground">
+                                Device: {u.deviceName}
+                              </div>
                             )}
                           </TableCell>
                           <TableCell>
                             {u.matchedEmployeeId} — {u.employeeName || ""}
                           </TableCell>
                           <TableCell>
-                            {u.privilege === 14 ? "Super Admin" : "User"}
+                            {renderDeviceRoleLabel(u.privilege)}
                           </TableCell>
                           <TableCell className="text-xs">
                             {u.hasPassword ? "Password " : ""}
@@ -723,13 +850,27 @@ export const BiometricPage: React.FC = () => {
                             {!u.hasPassword && !u.cardNumber ? "Biometric" : ""}
                           </TableCell>
                           <TableCell>
-                            <Badge
-                              variant={
-                                u.deviceStatus === "Active" ? "success" : "secondary"
-                              }
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge
+                                variant={
+                                  u.deviceStatus === "Active" ? "success" : "secondary"
+                                }
+                              >
+                                {u.deviceStatus}
+                              </Badge>
+                              {renderNameSyncBadge(u)}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-xs"
+                              onClick={() => openEditNameModal(u)}
                             >
-                              {u.deviceStatus}
-                            </Badge>
+                              <Pencil className="h-3 w-3 mr-1" />
+                              Edit Name
+                            </Button>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -750,9 +891,11 @@ export const BiometricPage: React.FC = () => {
                     <TableHeader>
                       <TableRow>
                         <TableHead>PIN</TableHead>
-                        <TableHead>Device Name</TableHead>
-                        <TableHead>Privilege</TableHead>
+                        <TableHead>UID</TableHead>
+                        <TableHead>Display / Device Name</TableHead>
+                        <TableHead>Role</TableHead>
                         <TableHead>Status</TableHead>
+                        <TableHead>Edit Name</TableHead>
                         <TableHead>Link to Employee</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -762,18 +905,42 @@ export const BiometricPage: React.FC = () => {
                           <TableCell className="font-semibold text-amber-600">
                             {u.biometricPin}
                           </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {u.deviceUid}
+                          </TableCell>
                           <TableCell>
-                            {u.deviceName || (
-                              <span className="italic text-muted-foreground">
-                                Device User #{u.biometricPin}
-                              </span>
+                            <div className="font-medium">
+                              {u.adminDisplayName || u.deviceName || (
+                                <span className="italic text-muted-foreground">
+                                  Device User #{u.biometricPin}
+                                </span>
+                              )}
+                            </div>
+                            {u.adminDisplayName && u.deviceName && u.adminDisplayName !== u.deviceName && (
+                              <div className="text-[11px] text-muted-foreground">
+                                Device: {u.deviceName}
+                              </div>
                             )}
                           </TableCell>
                           <TableCell>
-                            {u.privilege === 14 ? "Super Admin" : "User"}
+                            {renderDeviceRoleLabel(u.privilege)}
                           </TableCell>
                           <TableCell>
-                            <Badge variant="warning">New / Unmapped</Badge>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge variant="warning">New / Unmapped</Badge>
+                              {renderNameSyncBadge(u)}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-xs"
+                              onClick={() => openEditNameModal(u)}
+                            >
+                              <Pencil className="h-3 w-3 mr-1" />
+                              Edit Name
+                            </Button>
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-2">
@@ -811,9 +978,130 @@ export const BiometricPage: React.FC = () => {
                 </div>
               )}
             </TabsContent>
+
+            <TabsContent value="admins" className="mt-3">
+              {adminDeviceUsers.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-4">
+                  No device administrators or Super Admins synced yet.
+                </p>
+              ) : (
+                <div className="overflow-x-auto max-h-80">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>PIN</TableHead>
+                        <TableHead>UID</TableHead>
+                        <TableHead>Display / Device Name</TableHead>
+                        <TableHead>Role</TableHead>
+                        <TableHead>Mapping</TableHead>
+                        <TableHead>Device Sync</TableHead>
+                        <TableHead>Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {adminDeviceUsers.map((u) => (
+                        <TableRow key={u.id}>
+                          <TableCell className="font-semibold text-primary">
+                            {u.biometricPin}
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {u.deviceUid}
+                          </TableCell>
+                          <TableCell>
+                            <div className="font-medium">
+                              {u.adminDisplayName || u.deviceName || (
+                                <span className="italic text-muted-foreground">
+                                  Device User #{u.biometricPin}
+                                </span>
+                              )}
+                            </div>
+                            {u.adminDisplayName && u.deviceName && u.adminDisplayName !== u.deviceName && (
+                              <div className="text-[11px] text-muted-foreground">
+                                Device: {u.deviceName}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="default">
+                              {renderDeviceRoleLabel(u.privilege)}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            {u.mappingStatus === "Mapped" ? (
+                              <span className="text-xs">
+                                {u.matchedEmployeeId} — {u.employeeName || ""}
+                              </span>
+                            ) : (
+                              <Badge variant="warning">Unmapped</Badge>
+                            )}
+                          </TableCell>
+                          <TableCell>{renderNameSyncBadge(u)}</TableCell>
+                          <TableCell>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-xs"
+                              onClick={() => openEditNameModal(u)}
+                            >
+                              <Pencil className="h-3 w-3 mr-1" />
+                              Edit Name
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </TabsContent>
           </Tabs>
         </CardContent>
       </Card>
+
+      <Dialog
+        open={Boolean(editingNameUser)}
+        onOpenChange={(open) => {
+          if (!open) setEditingNameUser(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Edit Biometric User Name (PIN #{editingNameUser?.biometricPin})
+            </DialogTitle>
+            <DialogDescription>
+              Updates the website display name and queues a name-only sync to the
+              eSSL X2008 machine (max 23 ASCII characters on device). Existing PIN,
+              fingerprint, and face templates are preserved.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleSaveUserName(e)} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="biometric-user-name-input">Employee Name</Label>
+              <Input
+                id="biometric-user-name-input"
+                value={editNameValue}
+                onChange={(e) => setEditNameValue(e.target.value)}
+                maxLength={120}
+                placeholder="Enter employee name"
+                autoFocus
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingNameUser(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingName}>
+                {savingName ? "Saving..." : "Save & Queue Sync"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Edit Single Device Modal (lazily loaded on open) */}
       {formOpen && (

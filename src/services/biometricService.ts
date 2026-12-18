@@ -116,6 +116,24 @@ export const biometricService = {
     });
   },
 
+  async updateDeviceUserName(
+    deviceUserId: number,
+    adminDisplayName: string
+  ): Promise<{
+    ok: boolean;
+    user: {
+      id: number;
+      biometricPin: string;
+      adminDisplayName: string;
+      deviceSyncStatus: "pending" | "synced" | "failed";
+    };
+  }> {
+    return apiRequest(`/biometric/device-users/${deviceUserId}/name`, {
+      method: "PATCH",
+      body: JSON.stringify({ adminDisplayName }),
+    });
+  },
+
   async testLiveDeviceConnection(ip: string): Promise<{
     ok: boolean;
     connected: boolean;

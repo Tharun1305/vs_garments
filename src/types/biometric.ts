@@ -34,6 +34,12 @@ export interface BiometricDeviceUserRow {
   deviceUid: number;
   biometricPin: string;
   deviceName: string;
+  adminDisplayName?: string | null;
+  deviceSyncStatus?: "pending" | "synced" | "failed";
+  deviceSyncError?: string | null;
+  deviceSyncedAt?: string | null;
+  nameUpdatedBy?: string | null;
+  nameUpdatedAt?: string | null;
   privilege: number;
   hasPassword: boolean;
   cardNumber: string;

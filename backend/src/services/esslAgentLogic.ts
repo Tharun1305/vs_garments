@@ -16,6 +16,8 @@ export interface QueuedPunch {
 
 export interface AgentCheckpointState {
   lastSyncedTimestamp: string | null; // "YYYY-MM-DD HH:mm:ss"
+  cutoffTimestamp: string | null; // Hard floor "YYYY-MM-DD HH:mm:ss" (never bypassed by overlap)
+  cutoffIstAt: string | null; // Exact IST ISO timestamp when fresh attendance started
   recentSyncedKeys: string[]; // keys within rolling overlap window
   lastSyncAt: string | null;
   lastUsersHash: string | null;
@@ -91,9 +93,16 @@ export function selectIncrementalPunches(
 ): QueuedPunch[] {
   const recentSet = new Set(state.recentSyncedKeys);
   const queuedSet = new Set(state.pendingQueue.map((q) => q.recordKey));
-  const floorTs = state.lastSyncedTimestamp
+  const overlapFloor = state.lastSyncedTimestamp
     ? shiftTimestampMinutes(state.lastSyncedTimestamp, -overlapMinutes)
     : null;
+  // Hard cutoff floor: 24-hour overlap window must NEVER reach back before cutoffTimestamp
+  const floorTs =
+    state.cutoffTimestamp && overlapFloor
+      ? state.cutoffTimestamp > overlapFloor
+        ? state.cutoffTimestamp
+        : overlapFloor
+      : state.cutoffTimestamp || overlapFloor;
 
   const selected: QueuedPunch[] = [];
   for (const log of deviceLogs) {
@@ -144,6 +153,8 @@ export function commitBatchToState(
 
   return {
     lastSyncedTimestamp: maxTs,
+    cutoffTimestamp: state.cutoffTimestamp ?? null,
+    cutoffIstAt: state.cutoffIstAt ?? null,
     recentSyncedKeys: dedupedKeys,
     lastSyncAt: new Date().toISOString(),
     lastUsersHash: state.lastUsersHash,
@@ -159,6 +170,8 @@ export function loadAgentState(stateFile: string): AgentCheckpointState {
       ) as Partial<AgentCheckpointState>;
       return {
         lastSyncedTimestamp: parsed.lastSyncedTimestamp || null,
+        cutoffTimestamp: parsed.cutoffTimestamp || null,
+        cutoffIstAt: parsed.cutoffIstAt || null,
         recentSyncedKeys: Array.isArray(parsed.recentSyncedKeys)
           ? parsed.recentSyncedKeys
           : [],
@@ -174,10 +187,53 @@ export function loadAgentState(stateFile: string): AgentCheckpointState {
   }
   return {
     lastSyncedTimestamp: null,
+    cutoffTimestamp: null,
+    cutoffIstAt: null,
     recentSyncedKeys: [],
     lastSyncAt: null,
     lastUsersHash: null,
     pendingQueue: [],
+  };
+}
+
+export function resetAgentStateWithCutoff(
+  stateFile: string,
+  archiveDir: string,
+  cutoff: { cutoffTimestamp: string; cutoffIstAt: string }
+): { backupFile: string; discardedCount: number; state: AgentCheckpointState } {
+  const prev = loadAgentState(stateFile);
+  fs.mkdirSync(archiveDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const backupFile = path.join(archiveDir, `essl-queue-backup-${stamp}.json`);
+  fs.writeFileSync(
+    backupFile,
+    JSON.stringify(
+      {
+        archivedAt: new Date().toISOString(),
+        cutoffTimestamp: cutoff.cutoffTimestamp,
+        cutoffIstAt: cutoff.cutoffIstAt,
+        previousState: prev,
+      },
+      null,
+      2
+    ),
+    "utf-8"
+  );
+
+  const nextState: AgentCheckpointState = {
+    lastSyncedTimestamp: cutoff.cutoffTimestamp,
+    cutoffTimestamp: cutoff.cutoffTimestamp,
+    cutoffIstAt: cutoff.cutoffIstAt,
+    recentSyncedKeys: [],
+    lastSyncAt: prev.lastSyncAt,
+    lastUsersHash: prev.lastUsersHash,
+    pendingQueue: [],
+  };
+  saveAgentState(stateFile, nextState);
+  return {
+    backupFile,
+    discardedCount: prev.pendingQueue.length,
+    state: nextState,
   };
 }
 

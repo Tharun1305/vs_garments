@@ -143,18 +143,28 @@ export async function syncDeviceUsersToPostgres(
     }
 
     // Only deactivate missing users when we have a confirmed complete, non-empty snapshot
+    // AND it does not look like a wiped/reset device (>50% sudden drop when >5 active users exist).
     let inactivated = 0;
     if (input.isCompleteSnapshot && dedupedUsers.length > 0) {
       const activePins = dedupedUsers.map((u) => u.userId);
-      const deactRes = await client.query(
-        `UPDATE biometric_device_users
-         SET device_status = 'Inactive', updated_at = NOW()
-         WHERE device_id = $1
-           AND device_status = 'Active'
-           AND NOT (biometric_pin = ANY($2::text[]))`,
-        [input.deviceId, activePins]
+      const activeCountRes = await client.query<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt FROM biometric_device_users WHERE device_id = $1 AND device_status = 'Active'`,
+        [input.deviceId]
       );
-      inactivated = deactRes.rowCount || 0;
+      const currentActiveCount = activeCountRes.rows[0]?.cnt || 0;
+      const isMassDrop =
+        currentActiveCount > 5 && dedupedUsers.length < Math.ceil(currentActiveCount * 0.5);
+      if (!isMassDrop) {
+        const deactRes = await client.query(
+          `UPDATE biometric_device_users
+           SET device_status = 'Inactive', updated_at = NOW()
+           WHERE device_id = $1
+             AND device_status = 'Active'
+             AND NOT (biometric_pin = ANY($2::text[]))`,
+          [input.deviceId, activePins]
+        );
+        inactivated = deactRes.rowCount || 0;
+      }
     }
 
     await client.query("COMMIT");
@@ -191,6 +201,12 @@ export async function listDeviceUsersFromPostgres(deviceId?: string) {
             u.device_uid AS "deviceUid",
             u.biometric_pin AS "biometricPin",
             u.device_name AS "deviceName",
+            u.admin_display_name AS "adminDisplayName",
+            u.device_sync_status AS "deviceSyncStatus",
+            u.device_sync_error AS "deviceSyncError",
+            u.device_synced_at AS "deviceSyncedAt",
+            u.name_updated_by AS "nameUpdatedBy",
+            u.name_updated_at AS "nameUpdatedAt",
             u.privilege,
             u.has_password AS "hasPassword",
             u.card_number AS "cardNumber",

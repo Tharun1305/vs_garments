@@ -1,3 +1,4 @@
+import "../config/env.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +11,7 @@ import {
   selectIncrementalPunches,
 } from "../services/esslAgentLogic.js";
 import {
+  EsslTcpClient,
   fetchAllFromEsslDevice,
   type EsslDeviceUser,
 } from "../services/esslTcpClient.js";
@@ -100,28 +102,70 @@ async function getScopedAgentJwt(renderBase: string): Promise<string> {
   return cachedToken;
 }
 
-async function authedPost(renderBase: string, endpoint: string, body: unknown): Promise<Response> {
+async function authedPost(
+  renderBase: string,
+  endpoint: string,
+  body: unknown,
+  options?: { timeoutMs?: number; maxRetries?: number }
+): Promise<Response> {
   let token = await getScopedAgentJwt(renderBase);
-  let res = await fetchWithTimeoutAndRetry(`${renderBase}${endpoint}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (res.status === 401 || res.status === 403) {
-    cachedToken = null;
-    token = await getScopedAgentJwt(renderBase);
-    res = await fetchWithTimeoutAndRetry(`${renderBase}${endpoint}`, {
+  let res = await fetchWithTimeoutAndRetry(
+    `${renderBase}${endpoint}`,
+    {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify(body),
-    });
+    },
+    options
+  );
+
+  if (res.status === 401 || res.status === 403) {
+    cachedToken = null;
+    token = await getScopedAgentJwt(renderBase);
+    res = await fetchWithTimeoutAndRetry(
+      `${renderBase}${endpoint}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      },
+      options
+    );
+  }
+  return res;
+}
+
+async function authedGet(
+  renderBase: string,
+  endpoint: string,
+  options?: { timeoutMs?: number; maxRetries?: number }
+): Promise<Response> {
+  let token = await getScopedAgentJwt(renderBase);
+  let res = await fetchWithTimeoutAndRetry(
+    `${renderBase}${endpoint}`,
+    {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+    options
+  );
+  if (res.status === 401 || res.status === 403) {
+    cachedToken = null;
+    token = await getScopedAgentJwt(renderBase);
+    res = await fetchWithTimeoutAndRetry(
+      `${renderBase}${endpoint}`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      options
+    );
   }
   return res;
 }
@@ -171,7 +215,7 @@ async function runCycle(
   // 2. Upload pendingQueue to Render HTTPS in batches; commit checkpoint ONLY if PostgreSQL committed
   if (state.pendingQueue.length > 0) {
     try {
-      const CHUNK = 500;
+      const CHUNK = 100;
       while (state.pendingQueue.length > 0) {
         const batch = state.pendingQueue.slice(0, CHUNK);
         const rawText = batch
@@ -181,10 +225,15 @@ async function runCycle(
           )
           .join("\n");
 
-        const res = await authedPost(renderBase, "/api/biometric/import-logs", {
-          rawText,
-          deviceId: serialNumber || "TDBD241501504",
-        });
+        const res = await authedPost(
+          renderBase,
+          "/api/biometric/import-logs",
+          {
+            rawText,
+            deviceId: serialNumber || "TDBD241501504",
+          },
+          { timeoutMs: 60000, maxRetries: 2 }
+        );
         if (!res.ok) {
           throw new Error(`Render upload rejected (${res.status})`);
         }
@@ -244,6 +293,68 @@ async function runCycle(
         lastError = err instanceof Error ? err.message : "User sync failed";
         console.warn(`[Agent] User sync error: ${lastError}`);
       }
+    }
+  }
+
+  // 2c. Push pending admin name updates to eSSL X2008 (two-way name sync)
+  if (deviceConnected) {
+    try {
+      const pendingRes = await authedGet(renderBase, "/api/biometric/pending-name-updates");
+      if (pendingRes.ok) {
+        const pendingBody = (await pendingRes.json()) as {
+          updates?: Array<{
+            id: number;
+            biometricPin: string;
+            adminDisplayName: string;
+          }>;
+        };
+        const updates = pendingBody.updates || [];
+        if (updates.length > 0) {
+          const client = new EsslTcpClient(host, port, commKey, 10000);
+          try {
+            await client.connect();
+            for (const u of updates) {
+              try {
+                const { verified, user } = await client.updateUserName(
+                  u.biometricPin,
+                  u.adminDisplayName
+                );
+                await authedPost(
+                  renderBase,
+                  `/api/biometric/device-users/${u.id}/name-sync-result`,
+                  verified
+                    ? { status: "synced", deviceName: user.name }
+                    : {
+                        status: "failed",
+                        error: `Device read-back mismatch: got "${user.name}"`,
+                      }
+                );
+                if (verified) {
+                  state = { ...state, lastUsersHash: null };
+                  saveAgentState(STATE_FILE, state);
+                  console.log(
+                    `[Agent] Updated device name for PIN ${u.biometricPin} -> "${user.name}" (verified)`
+                  );
+                }
+              } catch (err) {
+                const msg = err instanceof Error ? err.message : "Device write failed";
+                await authedPost(
+                  renderBase,
+                  `/api/biometric/device-users/${u.id}/name-sync-result`,
+                  { status: "failed", error: msg }
+                ).catch(() => undefined);
+              }
+            }
+          } finally {
+            await client.disconnect().catch(() => undefined);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn(
+        `[Agent] Pending name sync check failed:`,
+        err instanceof Error ? err.message : err
+      );
     }
   }
 
