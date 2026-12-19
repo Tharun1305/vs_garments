@@ -120,9 +120,23 @@ biometricRouter.use(requireAuth);
 const adminOnly = requireRole(["admin"]);
 const agentOrAdmin = requireRole(["admin", "sync_agent"]);
 
+interface ManualSyncResult {
+  ok: boolean;
+  newPunches: number;
+  alreadyProcessed: number;
+  deviceReadOk: boolean;
+  uploadOk: boolean;
+  message: string;
+  error?: string | null;
+  completedAt: string;
+}
+
 interface AgentTelemetry {
   lastSyncAt: string | null;
   lastAttemptAt: string | null;
+  lastDeviceReadAt: string | null;
+  lastUploadAt: string | null;
+  latestDevicePunchAt: string | null;
   deviceConnected: boolean;
   pendingQueueCount: number;
   lastError: string | null;
@@ -130,11 +144,16 @@ interface AgentTelemetry {
   deviceTime: string | null;
   userCounts: number | null;
   logCounts: number | null;
+  pendingSyncRequestedAt: string | null;
+  lastManualSyncResult: ManualSyncResult | null;
 }
 
 const agentTelemetry: AgentTelemetry = {
   lastSyncAt: null,
   lastAttemptAt: null,
+  lastDeviceReadAt: null,
+  lastUploadAt: null,
+  latestDevicePunchAt: null,
   deviceConnected: false,
   pendingQueueCount: 0,
   lastError: null,
@@ -142,7 +161,16 @@ const agentTelemetry: AgentTelemetry = {
   deviceTime: null,
   userCounts: null,
   logCounts: null,
+  pendingSyncRequestedAt: null,
+  lastManualSyncResult: null,
 };
+
+function isAgentOnline(lastAttemptAt: string | null): boolean {
+  if (!lastAttemptAt) return false;
+  const ts = Date.parse(lastAttemptAt);
+  if (!Number.isFinite(ts)) return false;
+  return Date.now() - ts < 120_000;
+}
 
 function isAllowedPrivateLanIpv4(ip: string): boolean {
   const trimmed = ip.trim();
@@ -221,26 +249,51 @@ biometricRouter.get("/network-info", adminOnly, (_req, res) => {
 biometricRouter.get("/status", adminOnly, async (_req, res, next) => {
   try {
     const status = await getBiometricStoreStatus();
+    let totalStoredPunches = 0;
+    let latestDbPunchAt: string | null = null;
     const pool = db.getPool();
-    if (pool && !agentTelemetry.lastSyncAt) {
-      const devRes = await pool.query<{
-        status: string;
-        last_sync: Date | null;
-        total_punch_records: number;
+    if (pool) {
+      const punchStats = await pool.query<{
+        total_cnt: number;
+        latest_ist: string | null;
       }>(
-        `SELECT status, last_sync, total_punch_records FROM biometric_devices ORDER BY id ASC LIMIT 1`
+        `SELECT count(*)::int AS total_cnt,
+                TO_CHAR(MAX(punch_time) AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS') AS latest_ist
+         FROM biometric_punch_logs`
       );
-      if (devRes.rows[0]) {
-        agentTelemetry.lastSyncAt = devRes.rows[0].last_sync
-          ? devRes.rows[0].last_sync.toISOString()
-          : null;
-        agentTelemetry.deviceConnected = devRes.rows[0].status === "Connected";
-        agentTelemetry.logCounts = Number(devRes.rows[0].total_punch_records || 0);
+      if (punchStats.rows[0]) {
+        totalStoredPunches = Number(punchStats.rows[0].total_cnt || 0);
+        latestDbPunchAt = punchStats.rows[0].latest_ist || null;
+      }
+      if (!agentTelemetry.lastSyncAt) {
+        const devRes = await pool.query<{
+          last_sync: Date | null;
+          total_punch_records: number;
+        }>(
+          `SELECT last_sync, total_punch_records FROM biometric_devices ORDER BY id ASC LIMIT 1`
+        );
+        if (devRes.rows[0]) {
+          agentTelemetry.lastSyncAt = devRes.rows[0].last_sync
+            ? devRes.rows[0].last_sync.toISOString()
+            : null;
+          if (agentTelemetry.logCounts === null) {
+            agentTelemetry.logCounts = Number(devRes.rows[0].total_punch_records || 0);
+          }
+        }
       }
     }
+    const agentOnline = isAgentOnline(agentTelemetry.lastAttemptAt);
+    const deviceReachable = agentOnline && agentTelemetry.deviceConnected;
     res.json({
       ...status,
-      agentTelemetry,
+      agentTelemetry: {
+        ...agentTelemetry,
+        agentOnline,
+        deviceReachable,
+        syncRequested: Boolean(agentTelemetry.pendingSyncRequestedAt),
+        totalStoredPunches,
+        latestDbPunchAt,
+      },
     });
   } catch (err) {
     next(err);
@@ -251,11 +304,27 @@ const heartbeatSchema = z.object({
   deviceConnected: z.boolean(),
   pendingQueueCount: z.number().int().min(0).default(0),
   lastSyncAt: z.string().nullable().optional(),
+  lastDeviceReadAt: z.string().nullable().optional(),
+  lastUploadAt: z.string().nullable().optional(),
+  latestDevicePunchAt: z.string().max(40).nullable().optional(),
   lastError: z.string().max(400).nullable().optional(),
   serialNumber: z.string().max(80).nullable().optional(),
   deviceTime: z.string().max(40).nullable().optional(),
   userCounts: z.number().int().min(0).nullable().optional(),
   logCounts: z.number().int().min(0).nullable().optional(),
+  syncResult: z
+    .object({
+      ok: z.boolean(),
+      newPunches: z.number().int().min(0),
+      alreadyProcessed: z.number().int().min(0),
+      deviceReadOk: z.boolean(),
+      uploadOk: z.boolean(),
+      message: z.string().max(400),
+      error: z.string().max(400).nullable().optional(),
+      completedAt: z.string(),
+    })
+    .nullable()
+    .optional(),
 });
 
 biometricRouter.post("/agent-heartbeat", agentOrAdmin, async (req, res) => {
@@ -269,10 +338,19 @@ biometricRouter.post("/agent-heartbeat", agentOrAdmin, async (req, res) => {
   agentTelemetry.pendingQueueCount = parsed.data.pendingQueueCount;
   agentTelemetry.lastError = parsed.data.lastError ?? null;
   if (parsed.data.lastSyncAt) agentTelemetry.lastSyncAt = parsed.data.lastSyncAt;
+  if (parsed.data.lastDeviceReadAt) agentTelemetry.lastDeviceReadAt = parsed.data.lastDeviceReadAt;
+  if (parsed.data.lastUploadAt) agentTelemetry.lastUploadAt = parsed.data.lastUploadAt;
+  if (parsed.data.latestDevicePunchAt !== undefined) {
+    agentTelemetry.latestDevicePunchAt = parsed.data.latestDevicePunchAt;
+  }
   if (parsed.data.serialNumber !== undefined) agentTelemetry.serialNumber = parsed.data.serialNumber;
   if (parsed.data.deviceTime !== undefined) agentTelemetry.deviceTime = parsed.data.deviceTime;
   if (parsed.data.userCounts !== undefined) agentTelemetry.userCounts = parsed.data.userCounts;
   if (parsed.data.logCounts !== undefined) agentTelemetry.logCounts = parsed.data.logCounts;
+  if (parsed.data.syncResult) {
+    agentTelemetry.lastManualSyncResult = parsed.data.syncResult;
+    agentTelemetry.pendingSyncRequestedAt = null;
+  }
 
   const pool = db.getPool();
   if (pool) {
@@ -294,7 +372,44 @@ biometricRouter.post("/agent-heartbeat", agentOrAdmin, async (req, res) => {
       .catch(() => undefined);
   }
 
-  res.json({ ok: true, agentTelemetry });
+  const agentOnline = true;
+  const deviceReachable = parsed.data.deviceConnected;
+  res.json({
+    ok: true,
+    syncRequested: Boolean(agentTelemetry.pendingSyncRequestedAt),
+    agentTelemetry: {
+      ...agentTelemetry,
+      agentOnline,
+      deviceReachable,
+      syncRequested: Boolean(agentTelemetry.pendingSyncRequestedAt),
+    },
+  });
+});
+
+biometricRouter.post("/request-sync", adminOnly, (_req, res) => {
+  const agentOnline = isAgentOnline(agentTelemetry.lastAttemptAt);
+  if (!agentOnline) {
+    res.json({
+      ok: false,
+      state: "agent_offline",
+      agentOnline: false,
+      deviceReachable: false,
+      error: "Local eSSL Agent Offline — Start the agent on the factory laptop.",
+    });
+    return;
+  }
+
+  agentTelemetry.pendingSyncRequestedAt = new Date().toISOString();
+  res.json({
+    ok: true,
+    state: "queued",
+    agentOnline: true,
+    deviceReachable: agentTelemetry.deviceConnected,
+    requestedAt: agentTelemetry.pendingSyncRequestedAt,
+    message: agentTelemetry.deviceConnected
+      ? "Sync requested from local eSSL agent. Waiting for completion..."
+      : "Agent Online — Biometric Device Unreachable. Asking agent to retry...",
+  });
 });
 
 const calculateWagesSchema = z.object({

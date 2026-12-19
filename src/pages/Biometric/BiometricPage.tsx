@@ -247,9 +247,11 @@ export const BiometricPage: React.FC = () => {
       if (tel && (tel.lastAttemptAt || tel.lastSyncAt)) {
         const refTime = tel.lastSyncAt ? Date.parse(tel.lastSyncAt) : 0;
         const delayed = refTime > 0 ? Date.now() - refTime > 5 * 60 * 1000 : false;
+        const agentOnline = Boolean(tel.agentOnline);
+        const deviceReachable = Boolean(tel.deviceReachable ?? (agentOnline && tel.deviceConnected));
         setLiveStatus((prev) => ({
           ...prev,
-          connected: tel.deviceConnected,
+          connected: deviceReachable,
           serialNumber: tel.serialNumber || prev?.serialNumber,
           deviceTime: tel.deviceTime || prev?.deviceTime,
           userCounts: tel.userCounts ?? prev?.userCounts,
@@ -257,7 +259,11 @@ export const BiometricPage: React.FC = () => {
           pendingQueueCount: tel.pendingQueueCount,
           lastSyncAt: tel.lastSyncAt,
           delayed,
-          error: tel.lastError || (tel.deviceConnected ? undefined : prev?.error),
+          error: !agentOnline
+            ? "Local eSSL Agent Offline — Start the agent on the factory laptop."
+            : !deviceReachable
+              ? tel.lastError || "Agent Online — Biometric Device Unreachable."
+              : tel.lastError || undefined,
         }));
       }
     } else {
@@ -415,48 +421,80 @@ export const BiometricPage: React.FC = () => {
   const handleSyncDevice = async (device: BiometricDevice) => {
     setSyncingIds((prev) => [...prev, device.id]);
     try {
-      const res = await biometricService.pullLiveDeviceLogs(
-        device.ipAddress,
-        device.deviceId
-      );
-      if (res.ok && res.summary) {
-        await hrmsHydrationService.hydrateFromBackend().catch(() => undefined);
-        const {
-          rawLogsFetched,
-          punchLogsInserted,
-          attendanceRowsInserted,
-          attendanceRowsUpdated,
-          mappedEmployees,
-          unmappedDeviceUserIds,
-          deviceInfo,
-        } = res.summary;
-        showToast(
-          punchLogsInserted === 0 &&
-            attendanceRowsInserted === 0 &&
-            attendanceRowsUpdated === 0
-            ? `eSSL Synced (${rawLogsFetched.toLocaleString("en-IN")} logs checked • 0 new, no duplicates)`
-            : `eSSL Synced: +${punchLogsInserted.toLocaleString("en-IN")} punches, +${attendanceRowsInserted} new, ${attendanceRowsUpdated} updated`,
-          "success"
-        );
-        setLiveStatus((prev) => ({
-          ...prev,
-          connected: true,
-          userCounts: res.summary!.usersFetched,
-          logCounts: res.summary!.rawLogsFetched,
-          serialNumber: deviceInfo?.serialNumber || prev?.serialNumber,
-          deviceTime: deviceInfo?.deviceTime || prev?.deviceTime,
-          mappedEmployees,
-          unmappedIds: unmappedDeviceUserIds,
-        }));
-      } else {
-        showToast(res.error || "eSSL device offline from backend", "warning");
+      const reqRes = await biometricService.requestAgentSync();
+      if (!reqRes.ok) {
+        const errMsg =
+          reqRes.error ||
+          "Local eSSL Agent Offline — Start the agent on the factory laptop.";
+        showToast(errMsg, "warning");
         setApiStatus({ state: "connected" });
         setLiveStatus((prev) => ({
           ...prev,
           connected: false,
-          error: res.error,
-          hint: res.hint,
+          error: errMsg,
         }));
+        return;
+      }
+
+      const requestedAt = reqRes.requestedAt || new Date().toISOString();
+      showToast(
+        reqRes.message || "Sync requested from local eSSL agent...",
+        "info"
+      );
+
+      // Poll agent status for up to 30 seconds until the local agent reports syncResult
+      let completedResult: {
+        ok: boolean;
+        newPunches: number;
+        alreadyProcessed: number;
+        deviceReadOk: boolean;
+        uploadOk: boolean;
+        message: string;
+        error?: string | null;
+        completedAt: string;
+      } | null = null;
+      let latestTel:
+        | Awaited<ReturnType<typeof biometricService.getSyncAgentStatus>>["agentTelemetry"]
+        | undefined;
+
+      for (let i = 0; i < 15; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const statusRes = await biometricService.getSyncAgentStatus().catch(() => null);
+        const tel = statusRes?.agentTelemetry;
+        if (!tel) continue;
+        latestTel = tel;
+        if (
+          tel.lastManualSyncResult &&
+          Date.parse(tel.lastManualSyncResult.completedAt) >= Date.parse(requestedAt)
+        ) {
+          completedResult = tel.lastManualSyncResult;
+          break;
+        }
+      }
+
+      if (completedResult) {
+        await hrmsHydrationService.hydrateFromBackend().catch(() => undefined);
+        showToast(completedResult.message, completedResult.ok ? "success" : "warning");
+        setApiStatus({ state: "connected" });
+        setLiveStatus((prev) => ({
+          ...prev,
+          connected: Boolean(latestTel?.deviceReachable ?? completedResult.deviceReadOk),
+          userCounts: latestTel?.userCounts ?? prev?.userCounts,
+          logCounts: latestTel?.logCounts ?? prev?.logCounts,
+          serialNumber: latestTel?.serialNumber || prev?.serialNumber,
+          deviceTime: latestTel?.deviceTime || prev?.deviceTime,
+          lastSyncAt: latestTel?.lastSyncAt || prev?.lastSyncAt,
+          pendingQueueCount: latestTel?.pendingQueueCount ?? prev?.pendingQueueCount,
+          error: completedResult.ok ? undefined : completedResult.error || completedResult.message,
+        }));
+      } else {
+        await refreshAgentStatus();
+        showToast(
+          reqRes.deviceReachable
+            ? "Sync queued — agent will complete it on its next cycle."
+            : "Agent Online — Biometric Device Unreachable.",
+          reqRes.deviceReachable ? "info" : "warning"
+        );
       }
     } catch (err) {
       const msg =

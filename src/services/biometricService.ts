@@ -86,6 +86,14 @@ export const biometricService = {
     agentTelemetry?: {
       lastSyncAt: string | null;
       lastAttemptAt: string | null;
+      lastDeviceReadAt?: string | null;
+      lastUploadAt?: string | null;
+      latestDevicePunchAt?: string | null;
+      latestDbPunchAt?: string | null;
+      totalStoredPunches?: number;
+      agentOnline?: boolean;
+      deviceReachable?: boolean;
+      syncRequested?: boolean;
       deviceConnected: boolean;
       pendingQueueCount: number;
       lastError: string | null;
@@ -93,9 +101,33 @@ export const biometricService = {
       deviceTime: string | null;
       userCounts: number | null;
       logCounts: number | null;
+      lastManualSyncResult?: {
+        ok: boolean;
+        newPunches: number;
+        alreadyProcessed: number;
+        deviceReadOk: boolean;
+        uploadOk: boolean;
+        message: string;
+        error?: string | null;
+        completedAt: string;
+      } | null;
     };
   }> {
     return apiRequest("/biometric/status");
+  },
+
+  async requestAgentSync(): Promise<{
+    ok: boolean;
+    state: "queued" | "agent_offline";
+    agentOnline: boolean;
+    deviceReachable: boolean;
+    requestedAt?: string;
+    message?: string;
+    error?: string;
+  }> {
+    return apiRequest("/biometric/request-sync", {
+      method: "POST",
+    });
   },
 
   async getDeviceUsers(): Promise<{

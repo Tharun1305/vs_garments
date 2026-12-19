@@ -8,6 +8,8 @@ async function main() {
     const client = await pool.connect();
     try {
         await client.query("BEGIN");
+        const beforeAudits = await client.query(`SELECT count(*)::int AS cnt FROM audit_logs WHERE action = 'MANUAL_WAGE_CORRECTION' AND entity_id = $1`, ["ATT-2026-12-18-VSG104"]);
+        const beforeAuditCount = beforeAudits.rows[0].cnt;
         // 1. Auto-calculate initial punch for VSG104 on 2026-12-18
         await upsertAttendanceWagesFromPunches(client, [
             { employeeId: "VSG104", workDate: "2026-12-18", time: "16:22", punchType: "IN" },
@@ -29,13 +31,16 @@ async function main() {
             { employeeId: "VSG104", workDate: "2026-12-18", time: "16:22", punchType: "IN" },
             { employeeId: "VSG104", workDate: "2026-12-18", time: "20:35", punchType: "OUT" },
         ]);
-        const afterSync = await client.query(`SELECT daily_wage::int, approved_wage::int, auto_calculated_wage::int, corrected_by_admin
+        const afterSync = await client.query(`SELECT daily_wage::int, approved_wage::int, auto_calculated_wage::int, corrected_by_admin, check_in, check_out, missing_punch
        FROM attendance_wages
        WHERE employee_id = $1 AND work_date = $2::date`, ["VSG104", "2026-12-18"]);
         assert.equal(afterSync.rows[0].daily_wage, 350);
         assert.equal(afterSync.rows[0].approved_wage, 350);
         assert.equal(afterSync.rows[0].auto_calculated_wage, 0);
         assert.equal(afterSync.rows[0].corrected_by_admin, true);
+        assert.equal(afterSync.rows[0].check_in, "16:22");
+        assert.equal(afterSync.rows[0].check_out, "20:35");
+        assert.equal(afterSync.rows[0].missing_punch, false);
         // 4. Second manual correction -> 400, preserves auto_calculated_wage=0 & appends 2nd audit entry
         await client.query(`UPDATE attendance_wages
        SET auto_calculated_wage = COALESCE(auto_calculated_wage, daily_wage),
@@ -55,11 +60,11 @@ async function main() {
         assert.equal(afterSecond.rows[0].approved_wage, 400);
         assert.equal(afterSecond.rows[0].auto_calculated_wage, 0);
         const audits = await client.query(`SELECT count(*)::int AS cnt FROM audit_logs WHERE action = 'MANUAL_WAGE_CORRECTION' AND entity_id = $1`, ["ATT-2026-12-18-VSG104"]);
-        assert.equal(audits.rows[0].cnt, 2);
+        assert.equal(audits.rows[0].cnt - beforeAuditCount, 2);
         const payrolls = await client.query(`SELECT count(*)::int AS cnt FROM payroll_records`);
         assert.equal(payrolls.rows[0].cnt, 0);
         await client.query("ROLLBACK");
-        console.log("ALL POSTGRES MANUAL CORRECTION & AUDIT TESTS PASSED (8/8 assertions, rolled back cleanly)");
+        console.log("ALL POSTGRES MANUAL CORRECTION & AUDIT TESTS PASSED (11/11 assertions, rolled back cleanly)");
     }
     finally {
         client.release();

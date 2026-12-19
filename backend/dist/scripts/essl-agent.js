@@ -123,7 +123,10 @@ async function authedGet(renderBase, endpoint, options) {
     }
     return res;
 }
-async function runCycle(host, port, commKey, renderBase) {
+let lastDeviceReadAt = null;
+let lastUploadAt = null;
+let latestDevicePunchAt = null;
+async function runCycle(host, port, commKey, renderBase, isManualSync = false) {
     let state = loadAgentState(STATE_FILE);
     let deviceConnected = false;
     let lastError = null;
@@ -131,21 +134,35 @@ async function runCycle(host, port, commKey, renderBase) {
     let deviceTime = null;
     let userCounts = null;
     let logCounts = null;
+    let deviceReadOk = false;
+    let uploadOk = true;
+    let newPunchesCount = 0;
+    let alreadyProcessedCount = 0;
     let fetchedUsers = [];
     let usersReadOk = false;
     // 1. Pull from local eSSL X2008 and queue any unseen records
     try {
         const { info, users, attendances } = await fetchAllFromEsslDevice(host, port, commKey);
         deviceConnected = true;
+        deviceReadOk = true;
+        lastDeviceReadAt = new Date().toISOString();
         serialNumber = info.serialNumber || null;
         deviceTime = info.deviceTime || null;
         userCounts = info.userCounts;
         logCounts = info.logCounts;
         fetchedUsers = users;
         usersReadOk = users.length > 0;
+        if (attendances.length > 0) {
+            latestDevicePunchAt = attendances
+                .map((a) => buildPunchTimestamp(a))
+                .sort()
+                .at(-1) ?? latestDevicePunchAt;
+        }
         const newOnes = selectIncrementalPunches(attendances, state, 1440);
-        if (!state.lastSyncAt || newOnes.length > 0) {
-            console.log(`[Agent] Device read ok: serial=${serialNumber || "unknown"}, users=${users.length}, logs=${attendances.length}, new=${newOnes.length}`);
+        newPunchesCount = newOnes.length;
+        alreadyProcessedCount = Math.max(0, attendances.length - newOnes.length);
+        if (!state.lastSyncAt || newOnes.length > 0 || isManualSync) {
+            console.log(`[Agent] Device read ok: serial=${serialNumber || "unknown"}, users=${users.length}, logs=${attendances.length}, new=${newOnes.length}${isManualSync ? " (manual)" : ""}`);
         }
         if (newOnes.length > 0) {
             state = {
@@ -181,11 +198,13 @@ async function runCycle(host, port, commKey, renderBase) {
                     throw new Error(`Server did not confirm PostgreSQL commit (backend=${body.storageBackend || "unknown"})`);
                 }
                 state = commitBatchToState(state, batch);
+                lastUploadAt = new Date().toISOString();
                 saveAgentState(STATE_FILE, state);
                 console.log(`[Agent] Committed ${batch.length} punch(es) to PostgreSQL. Remaining queue=${state.pendingQueue.length}`);
             }
         }
         catch (err) {
+            uploadOk = false;
             lastError = err instanceof Error ? err.message : "Render upload failed";
             console.warn(`[Agent] Upload paused (queued=${state.pendingQueue.length}): ${lastError}`);
         }
@@ -260,21 +279,47 @@ async function runCycle(host, port, commKey, renderBase) {
         }
     }
     // 3. Report live heartbeat to Render
+    let syncRequested = false;
     try {
-        await authedPost(renderBase, "/api/biometric/agent-heartbeat", {
+        const syncResult = isManualSync
+            ? {
+                ok: deviceReadOk && uploadOk,
+                newPunches: newPunchesCount,
+                alreadyProcessed: alreadyProcessedCount,
+                deviceReadOk,
+                uploadOk,
+                message: !deviceReadOk
+                    ? "Agent Online — Biometric Device Unreachable."
+                    : !uploadOk
+                        ? "Device Read Successful — Backend Upload Failed."
+                        : `Sync Successful — ${newPunchesCount} new punches downloaded, ${alreadyProcessedCount} already processed.`,
+                error: lastError,
+                completedAt: new Date().toISOString(),
+            }
+            : undefined;
+        const hbRes = await authedPost(renderBase, "/api/biometric/agent-heartbeat", {
             deviceConnected,
             pendingQueueCount: state.pendingQueue.length,
             lastSyncAt: state.lastSyncAt,
+            lastDeviceReadAt,
+            lastUploadAt,
+            latestDevicePunchAt,
             lastError,
             serialNumber,
             deviceTime,
             userCounts,
             logCounts,
+            syncResult,
         });
+        if (hbRes.ok) {
+            const hbBody = (await hbRes.json());
+            syncRequested = Boolean(hbBody.syncRequested);
+        }
     }
     catch (err) {
         console.warn("[Agent] Heartbeat failed:", err instanceof Error ? err.message : err);
     }
+    return syncRequested;
 }
 async function main() {
     if (!acquireLock()) {
@@ -296,11 +341,16 @@ async function main() {
     };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
+    let nextIsManual = false;
     while (!stopping) {
         if (!cycleInFlight) {
             cycleInFlight = true;
             try {
-                await runCycle(host, port, commKey, renderBase);
+                const wantsSync = await runCycle(host, port, commKey, renderBase, nextIsManual);
+                nextIsManual = wantsSync;
+                if (wantsSync && !stopping) {
+                    continue;
+                }
             }
             finally {
                 cycleInFlight = false;

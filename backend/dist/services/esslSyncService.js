@@ -74,6 +74,20 @@ export async function upsertAttendanceWagesFromPunches(client, punchesForCalc) {
             row.assignedShift ?? null,
             row.dailyWage,
         ]);
+        // Keep actual biometric IN/OUT times visible on admin-corrected rows WITHOUT touching any wage fields.
+        await client.query(`UPDATE attendance_wages
+       SET check_in = $1,
+           check_out = $2,
+           missing_punch = $3,
+           updated_at = NOW()
+       WHERE employee_id = $4
+         AND work_date = $5::date
+         AND corrected_by_admin = TRUE
+         AND (
+           check_in IS DISTINCT FROM $1
+           OR check_out IS DISTINCT FROM $2
+           OR missing_punch IS DISTINCT FROM $3
+         )`, [row.checkIn, row.checkOut, row.missingPunch, row.employeeId, row.workDate]);
     }
     return calculated;
 }
