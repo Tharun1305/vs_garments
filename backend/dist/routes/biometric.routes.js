@@ -107,6 +107,8 @@ const agentTelemetry = {
     lastError: null,
     serialNumber: null,
     deviceTime: null,
+    laptopTimeIst: null,
+    clockDriftSeconds: null,
     userCounts: null,
     logCounts: null,
     pendingSyncRequestedAt: null,
@@ -192,6 +194,8 @@ biometricRouter.get("/status", adminOnly, async (_req, res, next) => {
         const status = await getBiometricStoreStatus();
         let totalStoredPunches = 0;
         let latestDbPunchAt = null;
+        let duplicateCount = 0;
+        let unmappedCount = 0;
         const pool = db.getPool();
         if (pool) {
             const punchStats = await pool.query(`SELECT count(*)::int AS total_cnt,
@@ -201,6 +205,17 @@ biometricRouter.get("/status", adminOnly, async (_req, res, next) => {
                 totalStoredPunches = Number(punchStats.rows[0].total_cnt || 0);
                 latestDbPunchAt = punchStats.rows[0].latest_ist || null;
             }
+            const dupRes = await pool.query(`SELECT count(*)::int AS dup_cnt FROM (
+           SELECT employee_id, punch_time
+           FROM biometric_punch_logs
+           GROUP BY employee_id, punch_time
+           HAVING count(*) > 1
+         ) d`);
+            duplicateCount = Number(dupRes.rows[0]?.dup_cnt || 0);
+            const unmappedRes = await pool.query(`SELECT count(*)::int AS unmapped_cnt
+         FROM biometric_device_users
+         WHERE mapping_status <> 'Mapped'`);
+            unmappedCount = Number(unmappedRes.rows[0]?.unmapped_cnt || 0);
             if (!agentTelemetry.lastSyncAt) {
                 const devRes = await pool.query(`SELECT last_sync, total_punch_records FROM biometric_devices ORDER BY id ASC LIMIT 1`);
                 if (devRes.rows[0]) {
@@ -215,12 +230,34 @@ biometricRouter.get("/status", adminOnly, async (_req, res, next) => {
         }
         const agentOnline = isAgentOnline(agentTelemetry.lastAttemptAt);
         const deviceReachable = agentOnline && agentTelemetry.deviceConnected;
+        const clockDriftWarning = agentTelemetry.clockDriftSeconds != null &&
+            Math.abs(agentTelemetry.clockDriftSeconds) > 180;
+        const reconciliationStatus = !agentOnline
+            ? "Agent Offline"
+            : !deviceReachable
+                ? "Device Offline"
+                : agentTelemetry.pendingQueueCount > 0
+                    ? "Upload Pending"
+                    : agentTelemetry.lastError
+                        ? "Sync Failed"
+                        : clockDriftWarning
+                            ? "Clock Drift Warning"
+                            : duplicateCount > 0
+                                ? "Punch Count Mismatch"
+                                : unmappedCount > 0
+                                    ? "Unmapped Users"
+                                    : "Healthy";
         res.json({
             ...status,
             agentTelemetry: {
                 ...agentTelemetry,
                 agentOnline,
                 deviceReachable,
+                clockDriftWarning,
+                duplicateCount,
+                unmappedCount,
+                reconciliationStatus,
+                ntpStatus: "Configured (in.pool.ntp.org) — not readable via TCP",
                 syncRequested: Boolean(agentTelemetry.pendingSyncRequestedAt),
                 totalStoredPunches,
                 latestDbPunchAt,
@@ -241,6 +278,8 @@ const heartbeatSchema = z.object({
     lastError: z.string().max(400).nullable().optional(),
     serialNumber: z.string().max(80).nullable().optional(),
     deviceTime: z.string().max(40).nullable().optional(),
+    laptopTimeIst: z.string().max(40).nullable().optional(),
+    clockDriftSeconds: z.number().int().min(-86400).max(86400).nullable().optional(),
     userCounts: z.number().int().min(0).nullable().optional(),
     logCounts: z.number().int().min(0).nullable().optional(),
     syncResult: z
@@ -280,6 +319,10 @@ biometricRouter.post("/agent-heartbeat", agentOrAdmin, async (req, res) => {
         agentTelemetry.serialNumber = parsed.data.serialNumber;
     if (parsed.data.deviceTime !== undefined)
         agentTelemetry.deviceTime = parsed.data.deviceTime;
+    if (parsed.data.laptopTimeIst !== undefined)
+        agentTelemetry.laptopTimeIst = parsed.data.laptopTimeIst;
+    if (parsed.data.clockDriftSeconds !== undefined)
+        agentTelemetry.clockDriftSeconds = parsed.data.clockDriftSeconds;
     if (parsed.data.userCounts !== undefined)
         agentTelemetry.userCounts = parsed.data.userCounts;
     if (parsed.data.logCounts !== undefined)

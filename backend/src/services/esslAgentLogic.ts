@@ -25,6 +25,40 @@ export interface AgentCheckpointState {
   pendingQueue: QueuedPunch[];
 }
 
+export function formatIstTimestamp(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value || "00";
+  const hr = get("hour");
+  return `${get("year")}-${get("month")}-${get("day")} ${hr === "24" ? "00" : hr}:${get("minute")}:${get("second")}`;
+}
+
+export function computeClockDriftSeconds(
+  deviceTimeStr: string | null | undefined,
+  laptopIstStr: string | null | undefined
+): number | null {
+  if (!deviceTimeStr || !laptopIstStr) return null;
+  const parseIst = (s: string): number | null => {
+    const m = s.trim().match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return null;
+    const sec = m[6] || "00";
+    const dt = new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${sec}+05:30`);
+    return Number.isNaN(dt.getTime()) ? null : dt.getTime();
+  };
+  const dMs = parseIst(deviceTimeStr);
+  const lMs = parseIst(laptopIstStr);
+  if (dMs === null || lMs === null) return null;
+  return Math.round((dMs - lMs) / 1000);
+}
+
 export function computeUsersSnapshotHash(users: EsslDeviceUser[]): string {
   const normalized = [...users]
     .map((u) => ({

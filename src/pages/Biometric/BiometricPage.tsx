@@ -86,6 +86,16 @@ export const BiometricPage: React.FC = () => {
     logCounts?: number;
     serialNumber?: string;
     deviceTime?: string;
+    laptopTimeIst?: string;
+    clockDriftSeconds?: number | null;
+    clockDriftWarning?: boolean;
+    duplicateCount?: number;
+    unmappedCount?: number;
+    totalStoredPunches?: number;
+    latestDevicePunchAt?: string | null;
+    latestDbPunchAt?: string | null;
+    reconciliationStatus?: string;
+    ntpStatus?: string;
     mappedEmployees?: number;
     unmappedIds?: string[];
     error?: string;
@@ -254,6 +264,16 @@ export const BiometricPage: React.FC = () => {
           connected: deviceReachable,
           serialNumber: tel.serialNumber || prev?.serialNumber,
           deviceTime: tel.deviceTime || prev?.deviceTime,
+          laptopTimeIst: tel.laptopTimeIst || prev?.laptopTimeIst,
+          clockDriftSeconds: tel.clockDriftSeconds ?? prev?.clockDriftSeconds,
+          clockDriftWarning: tel.clockDriftWarning,
+          duplicateCount: tel.duplicateCount,
+          unmappedCount: tel.unmappedCount,
+          totalStoredPunches: tel.totalStoredPunches,
+          latestDevicePunchAt: tel.latestDevicePunchAt ?? prev?.latestDevicePunchAt,
+          latestDbPunchAt: tel.latestDbPunchAt ?? prev?.latestDbPunchAt,
+          reconciliationStatus: tel.reconciliationStatus,
+          ntpStatus: tel.ntpStatus,
           userCounts: tel.userCounts ?? prev?.userCounts,
           logCounts: tel.logCounts ?? prev?.logCounts,
           pendingQueueCount: tel.pendingQueueCount,
@@ -740,29 +760,41 @@ export const BiometricPage: React.FC = () => {
                   </div>
 
                   {liveStatus && (
-                    <div
-                      className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
-                        liveStatus.connected
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                          : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 font-medium">
-                        {liveStatus.connected ? (
-                          <Wifi className="h-4 w-4 shrink-0" />
-                        ) : (
-                          <WifiOff className="h-4 w-4 shrink-0" />
+                    <div className="space-y-2">
+                      <div
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                          liveStatus.reconciliationStatus === "Healthy"
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 font-medium">
+                          {liveStatus.connected ? (
+                            <Wifi className="h-4 w-4 shrink-0" />
+                          ) : (
+                            <WifiOff className="h-4 w-4 shrink-0" />
+                          )}
+                          <span>
+                            {liveStatus.connected
+                              ? `${liveStatus.reconciliationStatus || "Live eSSL Connected"}${liveStatus.serialNumber ? ` • SN: ${liveStatus.serialNumber}` : ""}${liveStatus.userCounts != null ? ` • ${liveStatus.userCounts} Users` : ""}${liveStatus.logCounts != null ? ` • ${liveStatus.logCounts.toLocaleString("en-IN")} Device Logs` : ""}${liveStatus.totalStoredPunches != null ? ` • ${liveStatus.totalStoredPunches.toLocaleString("en-IN")} DB Punches` : ""}${liveStatus.deviceTime ? ` • Device Clock: ${liveStatus.deviceTime} IST` : ""}${liveStatus.clockDriftSeconds != null ? ` (Drift: ${liveStatus.clockDriftSeconds}s)` : ""}${liveStatus.duplicateCount ? ` • Duplicates: ${liveStatus.duplicateCount}` : ""}${liveStatus.pendingQueueCount ? ` • Pending: ${liveStatus.pendingQueueCount}` : ""}${liveStatus.lastSyncAt ? ` • Last Sync: ${formatDateTimeDDMMYYYY(liveStatus.lastSyncAt)}` : ""}`
+                              : `${liveStatus.reconciliationStatus || "Not Connected"}: ${liveStatus.error || "Unreachable"}${liveStatus.pendingQueueCount ? ` • Queued: ${liveStatus.pendingQueueCount}` : ""}`}
+                          </span>
+                        </div>
+                        {liveStatus.ntpStatus && (
+                          <span className="text-[11px] opacity-85">
+                            {liveStatus.ntpStatus}
+                          </span>
                         )}
-                        <span>
-                          {liveStatus.connected
-                            ? `Live eSSL Connected${liveStatus.latencyMs != null ? ` (${liveStatus.latencyMs}ms)` : ""}${liveStatus.serialNumber ? ` • SN: ${liveStatus.serialNumber}` : ""}${liveStatus.userCounts != null ? ` • ${liveStatus.userCounts} Users` : ""}${liveStatus.logCounts != null ? ` • ${liveStatus.logCounts.toLocaleString("en-IN")} Logs` : ""}${liveStatus.deviceTime ? ` • Clock: ${liveStatus.deviceTime}` : ""}${liveStatus.mappedEmployees != null ? ` • Mapped: ${liveStatus.mappedEmployees}` : ""}${liveStatus.unmappedIds && liveStatus.unmappedIds.length > 0 ? ` • Unmapped PINs: ${liveStatus.unmappedIds.length}` : ""}${liveStatus.pendingQueueCount ? ` • Pending Upload: ${liveStatus.pendingQueueCount}` : ""}${liveStatus.lastSyncAt ? ` • Last Agent Sync: ${formatDateTimeDDMMYYYY(liveStatus.lastSyncAt)}` : ""}${liveStatus.delayed ? " • Delayed (>5m)" : ""}`
-                            : `Not Connected: ${liveStatus.error || "Unreachable"}${liveStatus.pendingQueueCount ? ` • Queued: ${liveStatus.pendingQueueCount}` : ""}`}
-                        </span>
                       </div>
-                      {!liveStatus.connected && liveStatus.hint && (
-                        <span className="text-[11px] opacity-90">
-                          {liveStatus.hint}
-                        </span>
+                      {(liveStatus.latestDevicePunchAt || liveStatus.latestDbPunchAt) && (
+                        <div className="flex flex-wrap gap-4 px-1 text-[11px] text-muted-foreground">
+                          <span>Latest Device Punch: <strong className="text-foreground">{liveStatus.latestDevicePunchAt || "-"}</strong></span>
+                          <span>Latest DB Punch: <strong className="text-foreground">{liveStatus.latestDbPunchAt || "-"}</strong></span>
+                          {liveStatus.laptopTimeIst && (
+                            <span>Laptop IST: <strong className="text-foreground">{liveStatus.laptopTimeIst}</strong></span>
+                          )}
+                          <span>Duplicates: <strong className="text-foreground">{liveStatus.duplicateCount ?? 0}</strong></span>
+                        </div>
                       )}
                     </div>
                   )}

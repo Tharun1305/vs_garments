@@ -99,6 +99,13 @@ export const biometricService = {
       lastError: string | null;
       serialNumber: string | null;
       deviceTime: string | null;
+      laptopTimeIst?: string | null;
+      clockDriftSeconds?: number | null;
+      clockDriftWarning?: boolean;
+      duplicateCount?: number;
+      unmappedCount?: number;
+      reconciliationStatus?: string;
+      ntpStatus?: string;
       userCounts: number | null;
       logCounts: number | null;
       lastManualSyncResult?: {

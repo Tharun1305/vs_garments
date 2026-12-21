@@ -1,20 +1,41 @@
 import type { Language } from "@/types";
 
+function getIstParts(date: Date): {
+  year: string;
+  month: string;
+  day: string;
+  hour: string;
+  minute: string;
+} {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value || "00";
+  const hr = get("hour");
+  return {
+    year: get("year"),
+    month: get("month"),
+    day: get("day"),
+    hour: hr === "24" ? "00" : hr,
+    minute: get("minute"),
+  };
+}
+
 export function getTodayISO(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  const p = getIstParts(new Date());
+  return `${p.year}-${p.month}-${p.day}`;
 }
 
 export function getRelativeDateISO(offsetDays: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() + offsetDays);
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  const date = new Date(Date.now() + offsetDays * 86_400_000);
+  const p = getIstParts(date);
+  return `${p.year}-${p.month}-${p.day}`;
 }
 
 export function formatLocalDateISO(date: Date): string {
@@ -68,20 +89,17 @@ export function formatDateDDMMYYYY(isoDate?: string): string {
 
 export function formatDateTimeDDMMYYYY(isoTimestamp?: string): string {
   if (!isoTimestamp) return "-";
+  // Plain wall-clock "YYYY-MM-DD HH:mm(:ss)" without offset is already IST
+  if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(isoTimestamp.trim())) {
+    const [dPart, tPart] = isoTimestamp.trim().split(/\s+/);
+    return `${formatDateDDMMYYYY(dPart)} ${tPart.slice(0, 5)}`;
+  }
   const date = new Date(isoTimestamp);
   if (Number.isNaN(date.getTime())) {
-    if (isoTimestamp.includes(" ")) {
-      const [dPart, tPart] = isoTimestamp.split(" ");
-      return `${formatDateDDMMYYYY(dPart)} ${tPart.slice(0, 5)}`;
-    }
     return isoTimestamp;
   }
-  const d = String(date.getDate()).padStart(2, "0");
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const y = date.getFullYear();
-  const hh = String(date.getHours()).padStart(2, "0");
-  const mm = String(date.getMinutes()).padStart(2, "0");
-  return `${d}-${m}-${y} ${hh}:${mm}`;
+  const p = getIstParts(date);
+  return `${p.day}-${p.month}-${p.year} ${p.hour}:${p.minute}`;
 }
 
 export function formatCurrencyINR(amount: number): string {

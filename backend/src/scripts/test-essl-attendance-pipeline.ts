@@ -14,6 +14,7 @@ import {
 } from "../services/wageCalculator.js";
 import {
   commitBatchToState,
+  computeClockDriftSeconds,
   loadAgentState,
   saveAgentState,
   selectIncrementalPunches,
@@ -163,7 +164,47 @@ try {
   assert.equal(midnightCalc[0].workDate, "2026-12-18");
   assert.equal(midnightCalc[1].workDate, "2026-12-19");
 
-  console.log("ALL ESSL ATTENDANCE PIPELINE TESTS PASSED (34/34 assertions)");
+  // Timezone round-trip regression: all 12 required IST times must NOT shift by 1h or 5.5h
+  const istCases: Array<{ date: string; time: string }> = [
+    { date: "2026-12-21", time: "08:59" },
+    { date: "2026-12-21", time: "09:00" },
+    { date: "2026-12-21", time: "09:20" },
+    { date: "2026-12-21", time: "09:21" },
+    { date: "2026-12-21", time: "09:45" },
+    { date: "2026-12-21", time: "12:00" },
+    { date: "2026-12-21", time: "17:30" },
+    { date: "2026-12-21", time: "17:50" },
+    { date: "2026-12-21", time: "17:52" },
+    { date: "2026-12-21", time: "20:30" },
+    { date: "2026-12-21", time: "23:59" },
+    { date: "2026-12-22", time: "00:00" },
+  ];
+  for (const tc of istCases) {
+    const parsed = parseEsslRawText(`140,${tc.date} ${tc.time}:00,IN,Face,0`);
+    assert.equal(parsed[0].workDate, tc.date);
+    assert.equal(parsed[0].time, tc.time);
+    const calc = calculateDailyWagesFromPunches([
+      { employeeId: "VSG140", workDate: tc.date, time: tc.time, punchType: "IN" },
+    ]);
+    assert.equal(calc[0].checkIn, tc.time);
+    const dtUtc = new Date(`${tc.date}T${tc.time}:00+05:30`);
+    const istBackParts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(dtUtc);
+    const hh = istBackParts.find((p) => p.type === "hour")?.value;
+    const mm = istBackParts.find((p) => p.type === "minute")?.value;
+    assert.equal(`${hh === "24" ? "00" : hh}:${mm}`, tc.time);
+  }
+
+  // Clock drift calculation assertions
+  assert.equal(computeClockDriftSeconds("2026-12-21 19:17:00", "2026-12-21 19:17:30"), -30);
+  assert.equal(computeClockDriftSeconds("2026-12-21 19:22:00", "2026-12-21 19:17:00"), 300);
+  assert.equal(computeClockDriftSeconds(null, "2026-12-21 19:17:00"), null);
+
+  console.log("ALL ESSL ATTENDANCE PIPELINE TESTS PASSED (85/85 assertions)");
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

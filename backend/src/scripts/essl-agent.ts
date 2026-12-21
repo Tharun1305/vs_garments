@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 import {
   buildPunchTimestamp,
   commitBatchToState,
+  computeClockDriftSeconds,
   computeUsersSnapshotHash,
+  formatIstTimestamp,
   loadAgentState,
   saveAgentState,
   selectIncrementalPunches,
@@ -404,6 +406,9 @@ async function runCycle(
         }
       : undefined;
 
+    const laptopTimeIst = formatIstTimestamp(new Date());
+    const clockDriftSeconds = computeClockDriftSeconds(deviceTime, laptopTimeIst);
+
     const hbRes = await authedPost(renderBase, "/api/biometric/agent-heartbeat", {
       deviceConnected,
       pendingQueueCount: state.pendingQueue.length,
@@ -414,6 +419,8 @@ async function runCycle(
       lastError,
       serialNumber,
       deviceTime,
+      laptopTimeIst,
+      clockDriftSeconds,
       userCounts,
       logCounts,
       syncResult,

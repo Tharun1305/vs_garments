@@ -2,7 +2,7 @@ import "../config/env.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildPunchTimestamp, commitBatchToState, computeUsersSnapshotHash, loadAgentState, saveAgentState, selectIncrementalPunches, } from "../services/esslAgentLogic.js";
+import { buildPunchTimestamp, commitBatchToState, computeClockDriftSeconds, computeUsersSnapshotHash, formatIstTimestamp, loadAgentState, saveAgentState, selectIncrementalPunches, } from "../services/esslAgentLogic.js";
 import { EsslTcpClient, fetchAllFromEsslDevice, } from "../services/esslTcpClient.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CACHE_DIR = path.resolve(__dirname, "../../.cache");
@@ -297,6 +297,8 @@ async function runCycle(host, port, commKey, renderBase, isManualSync = false) {
                 completedAt: new Date().toISOString(),
             }
             : undefined;
+        const laptopTimeIst = formatIstTimestamp(new Date());
+        const clockDriftSeconds = computeClockDriftSeconds(deviceTime, laptopTimeIst);
         const hbRes = await authedPost(renderBase, "/api/biometric/agent-heartbeat", {
             deviceConnected,
             pendingQueueCount: state.pendingQueue.length,
@@ -307,6 +309,8 @@ async function runCycle(host, port, commKey, renderBase, isManualSync = false) {
             lastError,
             serialNumber,
             deviceTime,
+            laptopTimeIst,
+            clockDriftSeconds,
             userCounts,
             logCounts,
             syncResult,
