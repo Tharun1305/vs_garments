@@ -42,7 +42,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     pfPercent: 0,
     esiPercent: 0,
     shiftWageRules: {
-      shift1MaxCheckIn: "09:00",
+      shift1MaxCheckIn: "09:20",
       shift1MinCheckOut: "17:30",
       shift1Pay: 420,
       shift2MaxCheckIn: "17:30",

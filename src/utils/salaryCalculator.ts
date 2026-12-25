@@ -276,6 +276,18 @@ export function enrichAttendanceRecord(
   record: AttendanceRecord,
   rules: ShiftWageRules = DEFAULT_SHIFT_WAGE_RULES
 ): AttendanceRecord {
+  // Backend/PostgreSQL-persisted records (and admin manual corrections) are authoritative.
+  // Never overwrite them with stale browser localStorage shiftWageRules.
+  const hasAuthoritativeBackendWage =
+    record.correctedByAdmin === true ||
+    (record.verificationStatus !== undefined &&
+      record.dailyWage !== undefined &&
+      record.shiftBreakdown !== undefined &&
+      record.pendingVerification !== undefined);
+  if (hasAuthoritativeBackendWage) {
+    return record;
+  }
+
   const wage = calculateShiftWage(
     record.checkIn,
     record.checkOut,
