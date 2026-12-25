@@ -116,7 +116,11 @@ const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
               {formatCurrencyINR(earnedWage)}
             </div>
             {emp.mappingStatus === "Mapped" && (
-              emp.salaryConfigured ? (
+              emp.fullShiftSalary != null && emp.halfShiftSalary != null ? (
+                <div className="text-[11px] text-muted-foreground">
+                  Full: ₹{emp.fullShiftSalary} • Half: ₹{emp.halfShiftSalary}
+                </div>
+              ) : emp.salaryConfigured ? (
                 <div className="text-[11px] text-muted-foreground">
                   {emp.shiftAssignment === "BOTH"
                     ? `Both (₹${emp.shift1Salary ?? 0} + ₹${emp.shift2Salary ?? 0})`
@@ -125,9 +129,9 @@ const EmployeeDesktopRow = React.memo<EmployeeItemProps>(
                       : `Shift 2 (₹${emp.shift2Salary ?? 0})`}
                 </div>
               ) : (
-                <Badge variant="warning" className="mt-0.5 text-[10px]">
-                  Pending Salary Setup
-                </Badge>
+                <div className="text-[11px] text-muted-foreground">
+                  Default (₹420 / ₹550)
+                </div>
               )
             )}
           </>

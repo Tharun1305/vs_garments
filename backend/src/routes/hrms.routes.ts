@@ -222,6 +222,8 @@ const salarySettingsSchema = z.object({
   shiftAssignment: z.enum(["SHIFT_1", "SHIFT_2", "BOTH"]).nullable(),
   shift1Salary: z.number().finite().min(0).nullable(),
   shift2Salary: z.number().finite().min(0).nullable(),
+  fullShiftSalary: z.number().finite().min(0).nullable().optional(),
+  halfShiftSalary: z.number().finite().min(0).nullable().optional(),
   salaryEffectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
@@ -232,8 +234,21 @@ hrmsRouter.patch("/employees/:id/salary", async (req: AuthenticatedRequest, res,
       res.status(400).json({ error: "Invalid salary configuration", details: parsed.error.flatten() });
       return;
     }
-    const { attendanceOnly, shiftAssignment, shift1Salary, shift2Salary, salaryEffectiveDate } = parsed.data;
-    if (!attendanceOnly) {
+    const {
+      attendanceOnly,
+      shiftAssignment,
+      shift1Salary,
+      shift2Salary,
+      fullShiftSalary,
+      halfShiftSalary,
+      salaryEffectiveDate,
+    } = parsed.data;
+    const isFullHalfMode =
+      fullShiftSalary !== undefined &&
+      halfShiftSalary !== undefined &&
+      fullShiftSalary !== null &&
+      halfShiftSalary !== null;
+    if (!attendanceOnly && !isFullHalfMode) {
       if (
         !shiftAssignment ||
         (shiftAssignment === "SHIFT_1" && shift1Salary === null) ||
@@ -248,7 +263,15 @@ hrmsRouter.patch("/employees/:id/salary", async (req: AuthenticatedRequest, res,
     const actor = req.user?.username || "admin";
     const result = await employeesRepo.updateSalary(
       String(req.params.id),
-      { attendanceOnly: Boolean(attendanceOnly), shiftAssignment, shift1Salary, shift2Salary, salaryEffectiveDate },
+      {
+        attendanceOnly: Boolean(attendanceOnly),
+        shiftAssignment,
+        shift1Salary,
+        shift2Salary,
+        fullShiftSalary,
+        halfShiftSalary,
+        salaryEffectiveDate,
+      },
       actor
     );
     if (!result) {

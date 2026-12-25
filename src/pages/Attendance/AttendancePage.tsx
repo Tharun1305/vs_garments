@@ -103,13 +103,15 @@ const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
             <p className="text-[11px] text-muted-foreground">
               {employee.attendanceOnly
                 ? "Attendance Only"
-                : employee.shiftAssignment === "BOTH"
-                  ? "Both Shifts"
-                  : employee.shiftAssignment === "SHIFT_1"
-                    ? "Shift 1 Only"
-                    : employee.shiftAssignment === "SHIFT_2"
-                      ? "Shift 2 Only"
-                      : "Factory Default (₹420 / ₹550)"}
+                : employee.fullShiftSalary != null && employee.halfShiftSalary != null
+                  ? `Custom (Full ₹${employee.fullShiftSalary} / Half ₹${employee.halfShiftSalary})`
+                  : employee.shiftAssignment === "BOTH"
+                    ? "Both Shifts"
+                    : employee.shiftAssignment === "SHIFT_1"
+                      ? "Shift 1 Only"
+                      : employee.shiftAssignment === "SHIFT_2"
+                        ? "Shift 2 Only"
+                        : "Factory Default (₹420 / ₹550)"}
             </p>
           </div>
         </div>

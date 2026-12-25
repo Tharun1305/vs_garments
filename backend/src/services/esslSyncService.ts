@@ -25,6 +25,8 @@ export async function loadEmployeeSalaryMap(
     shift_assignment: EmployeeShiftAssignment | null;
     shift1_salary: string | number | null;
     shift2_salary: string | number | null;
+    full_shift_salary: string | number | null;
+    half_shift_salary: string | number | null;
     salary_effective_date: string | null;
     attendance_only: boolean | null;
   }>(
@@ -32,6 +34,8 @@ export async function loadEmployeeSalaryMap(
             shift_assignment,
             shift1_salary,
             shift2_salary,
+            full_shift_salary,
+            half_shift_salary,
             TO_CHAR(salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date,
             COALESCE(attendance_only, FALSE) AS attendance_only
      FROM employees
@@ -43,6 +47,8 @@ export async function loadEmployeeSalaryMap(
       shiftAssignment: r.shift_assignment ?? null,
       shift1Salary: r.shift1_salary != null ? Number(r.shift1_salary) : null,
       shift2Salary: r.shift2_salary != null ? Number(r.shift2_salary) : null,
+      fullShiftSalary: r.full_shift_salary != null ? Number(r.full_shift_salary) : null,
+      halfShiftSalary: r.half_shift_salary != null ? Number(r.half_shift_salary) : null,
       salaryEffectiveDate: r.salary_effective_date ?? null,
       attendanceOnly: Boolean(r.attendance_only),
     });

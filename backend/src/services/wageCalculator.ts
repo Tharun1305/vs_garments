@@ -41,6 +41,8 @@ export interface EmployeeSalaryConfig {
   shiftAssignment: EmployeeShiftAssignment | null;
   shift1Salary: number | null;
   shift2Salary: number | null;
+  fullShiftSalary?: number | null;
+  halfShiftSalary?: number | null;
   salaryEffectiveDate?: string | null;
   attendanceOnly?: boolean;
 }
@@ -192,6 +194,137 @@ export function calculateShiftWage(
     const assignment = empSal.shiftAssignment;
     const s1 = empSal.shift1Salary;
     const s2 = empSal.shift2Salary;
+    const customFull = empSal.fullShiftSalary;
+    const customHalf = empSal.halfShiftSalary;
+
+    // Employee-specific Full/Half Shift rule (e.g., VSG155, VSG156, VSG162, VSG159)
+    // Exact IST HH:mm:ss boundaries:
+    //   Check-in <= 09:20:00
+    //   Full Shift: Check-out >= 20:30:00 -> fullShiftSalary
+    //   Half Shift: Check-out >= 13:30:00 AND < 20:30:00 -> halfShiftSalary
+    //   Otherwise -> Pending Verification (₹0) with exact reason
+    if (
+      customFull != null &&
+      Number.isFinite(customFull) &&
+      customHalf != null &&
+      Number.isFinite(customHalf)
+    ) {
+      const FULL_MAX_IN_SECS = (9 * 60 + 20) * 60;
+      const HALF_MIN_OUT_SECS = (13 * 60 + 30) * 60;
+      const FULL_MIN_OUT_SECS = (20 * 60 + 30) * 60;
+
+      if (
+        options?.workDate &&
+        empSal.salaryEffectiveDate &&
+        options.workDate < empSal.salaryEffectiveDate
+      ) {
+        return {
+          shift1Completed: false,
+          shift2Completed: false,
+          shift1Pay: 0,
+          shift2Pay: 0,
+          dailyWage: 0,
+          shiftBreakdown: "Pending Verification",
+          missingPunch: hasMissing,
+          pendingVerification: true,
+          verificationStatus: "Pending",
+          assignedShift: assignment ?? null,
+          notes: `Salary rule effective from ${empSal.salaryEffectiveDate}`,
+        };
+      }
+
+      if (hasMissing) {
+        const lateForMorning = inSecs !== null && inSecs > FULL_MAX_IN_SECS;
+        const reason =
+          inSecs === null
+            ? "Missing check-in punch"
+            : outSecs === null
+              ? "Missing check-out punch"
+              : `Invalid punch order (${checkIn} to ${checkOut})`;
+        return {
+          shift1Completed: false,
+          shift2Completed: false,
+          shift1Pay: 0,
+          shift2Pay: 0,
+          dailyWage: 0,
+          shiftBreakdown: "Missing Punch",
+          missingPunch: true,
+          pendingVerification: true,
+          verificationStatus: "Pending",
+          assignedShift: assignment ?? null,
+          isLate: lateForMorning,
+          lateMinutes:
+            lateForMorning && inSecs !== null
+              ? Math.floor((inSecs - FULL_MAX_IN_SECS) / 60)
+              : 0,
+          notes: reason,
+        };
+      }
+
+      if (inSecs <= FULL_MAX_IN_SECS && outSecs >= FULL_MIN_OUT_SECS) {
+        const pay = Math.max(0, Number(customFull) || 0);
+        return {
+          shift1Completed: true,
+          shift2Completed: true,
+          shift1Pay: pay,
+          shift2Pay: 0,
+          dailyWage: pay,
+          shiftBreakdown: "Both",
+          missingPunch: false,
+          pendingVerification: false,
+          verificationStatus: "Verified",
+          assignedShift: assignment ?? null,
+          isLate: false,
+          lateMinutes: 0,
+          notes: "",
+        };
+      }
+
+      if (
+        inSecs <= FULL_MAX_IN_SECS &&
+        outSecs >= HALF_MIN_OUT_SECS &&
+        outSecs < FULL_MIN_OUT_SECS
+      ) {
+        const pay = Math.max(0, Number(customHalf) || 0);
+        return {
+          shift1Completed: true,
+          shift2Completed: false,
+          shift1Pay: pay,
+          shift2Pay: 0,
+          dailyWage: pay,
+          shiftBreakdown: "Shift 1",
+          missingPunch: false,
+          pendingVerification: false,
+          verificationStatus: "Verified",
+          assignedShift: assignment ?? null,
+          isLate: false,
+          lateMinutes: 0,
+          notes: "",
+        };
+      }
+
+      const lateForMorning = inSecs > FULL_MAX_IN_SECS;
+      const reason = lateForMorning
+        ? `Late check-in (${checkIn}, after 09:20)`
+        : `Early check-out (${checkOut}, before 13:30)`;
+      return {
+        shift1Completed: false,
+        shift2Completed: false,
+        shift1Pay: 0,
+        shift2Pay: 0,
+        dailyWage: 0,
+        shiftBreakdown: "Pending Verification",
+        missingPunch: false,
+        pendingVerification: true,
+        verificationStatus: "Pending",
+        assignedShift: assignment ?? null,
+        isLate: lateForMorning,
+        lateMinutes: lateForMorning
+          ? Math.floor((inSecs - FULL_MAX_IN_SECS) / 60)
+          : 0,
+        notes: reason,
+      };
+    }
 
     // When shift_assignment is explicitly set, validate that required custom salary amounts exist.
     if (assignment) {

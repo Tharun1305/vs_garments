@@ -37,6 +37,8 @@ function mapEmployeeRow(r) {
         : null;
     const shift1Salary = r.shift1_salary != null ? Number(r.shift1_salary) : null;
     const shift2Salary = r.shift2_salary != null ? Number(r.shift2_salary) : null;
+    const fullShiftSalary = r.full_shift_salary != null ? Number(r.full_shift_salary) : null;
+    const halfShiftSalary = r.half_shift_salary != null ? Number(r.half_shift_salary) : null;
     const salaryEffectiveDate = r.salary_effective_date_iso
         ? String(r.salary_effective_date_iso)
         : r.salary_effective_date
@@ -65,10 +67,13 @@ function mapEmployeeRow(r) {
         shiftAssignment,
         shift1Salary,
         shift2Salary,
+        fullShiftSalary,
+        halfShiftSalary,
         salaryEffectiveDate,
         salaryConfigured: Boolean(r.attendance_only)
             ? false
-            : isSalaryConfigured(shiftAssignment, shift1Salary, shift2Salary),
+            : (fullShiftSalary !== null && halfShiftSalary !== null) ||
+                isSalaryConfigured(shiftAssignment, shift1Salary, shift2Salary),
         attendanceOnly: Boolean(r.attendance_only),
     };
 }
@@ -154,6 +159,8 @@ export const employeesRepo = {
               e.shift_assignment,
               e.shift1_salary,
               e.shift2_salary,
+              e.full_shift_salary,
+              e.half_shift_salary,
               e.attendance_only,
               TO_CHAR(e.salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date_iso,
               e.casual_leave_balance,
@@ -177,21 +184,36 @@ export const employeesRepo = {
             return null;
         const previous = mapEmployeeRow(prevRes.rows[0]);
         const isAttendanceOnly = Boolean(input.attendanceOnly);
+        const hasCustomFullHalf = !isAttendanceOnly &&
+            input.fullShiftSalary !== undefined &&
+            input.halfShiftSalary !== undefined;
         const upd = await pool.query(`UPDATE employees
        SET attendance_only = $1,
            shift_assignment = $2,
            shift1_salary = $3,
            shift2_salary = $4,
-           salary_effective_date = $5::date,
-           salary_updated_by = $6,
+           full_shift_salary = $5,
+           half_shift_salary = $6,
+           salary_effective_date = $7::date,
+           salary_updated_by = $8,
            salary_updated_at = NOW(),
            updated_at = NOW()
-       WHERE id = $7
+       WHERE id = $9
        RETURNING *, TO_CHAR(salary_effective_date, 'YYYY-MM-DD') AS salary_effective_date_iso`, [
             isAttendanceOnly,
             isAttendanceOnly ? null : input.shiftAssignment,
             isAttendanceOnly ? null : input.shift1Salary,
             isAttendanceOnly ? null : input.shift2Salary,
+            isAttendanceOnly
+                ? null
+                : hasCustomFullHalf
+                    ? input.fullShiftSalary ?? null
+                    : previous.fullShiftSalary ?? null,
+            isAttendanceOnly
+                ? null
+                : hasCustomFullHalf
+                    ? input.halfShiftSalary ?? null
+                    : previous.halfShiftSalary ?? null,
             input.salaryEffectiveDate,
             actor,
             id,

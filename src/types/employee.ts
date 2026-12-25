@@ -30,6 +30,8 @@ export interface Employee {
   shiftAssignment?: "SHIFT_1" | "SHIFT_2" | "BOTH" | null;
   shift1Salary?: number | null;
   shift2Salary?: number | null;
+  fullShiftSalary?: number | null;
+  halfShiftSalary?: number | null;
   salaryEffectiveDate?: string | null;
   salaryConfigured?: boolean;
   attendanceOnly?: boolean;

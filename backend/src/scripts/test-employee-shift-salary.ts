@@ -296,4 +296,101 @@ for (const [ci, co, expectedWage, expectedPending] of boundaryCases) {
   assert.equal(res.pendingVerification, expectedPending, `Pending mismatch for ${ci} -> ${co}`);
 }
 
-console.log("ALL EMPLOYEE SHIFT SALARY TESTS PASSED (92/92 assertions)");
+// Employee-specific Full/Half Shift rules for VSG156 (sudhir), VSG162 (raju), VSG155 (navanithan), VSG159 (abthesh)
+const customFourConfigs: Array<{ id: string; name: string; full: number; half: number }> = [
+  { id: "VSG156", name: "sudhir", full: 1050, half: 350 },
+  { id: "VSG162", name: "raju", full: 1050, half: 350 },
+  { id: "VSG155", name: "navanithan", full: 1050, half: 350 },
+  { id: "VSG159", name: "abthesh", full: 950, half: 310 },
+];
+for (const emp of customFourConfigs) {
+  const sal: EmployeeSalaryConfig = {
+    shiftAssignment: null,
+    shift1Salary: null,
+    shift2Salary: null,
+    fullShiftSalary: emp.full,
+    halfShiftSalary: emp.half,
+    salaryEffectiveDate: "2026-12-25",
+  };
+  // Full shift (09:20:00 -> 20:30:00)
+  const fullRes = calculateShiftWage("09:20:00", "20:30:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: emp.id,
+    workDate: "2026-12-25",
+    employeeSalary: sal,
+  });
+  assert.equal(fullRes.dailyWage, emp.full, `${emp.name} full shift`);
+  assert.equal(fullRes.pendingVerification, false);
+
+  // Half shift (09:20:00 -> 13:30:00)
+  const halfStart = calculateShiftWage("09:20:00", "13:30:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: emp.id,
+    workDate: "2026-12-25",
+    employeeSalary: sal,
+  });
+  assert.equal(halfStart.dailyWage, emp.half, `${emp.name} half shift at 13:30:00`);
+  assert.equal(halfStart.pendingVerification, false);
+
+  // Exact upper half-shift boundary (09:20:00 -> 20:29:59) = Half Shift
+  const halfEnd = calculateShiftWage("09:20:00", "20:29:59", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: emp.id,
+    workDate: "2026-12-25",
+    employeeSalary: sal,
+  });
+  assert.equal(halfEnd.dailyWage, emp.half, `${emp.name} half shift at 20:29:59`);
+  assert.equal(halfEnd.pendingVerification, false);
+
+  // Exact lower boundary (09:20:00 -> 13:29:59) = Pending Verification
+  const beforeHalf = calculateShiftWage("09:20:00", "13:29:59", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: emp.id,
+    workDate: "2026-12-25",
+    employeeSalary: sal,
+  });
+  assert.equal(beforeHalf.dailyWage, 0, `${emp.name} before 13:30:00`);
+  assert.equal(beforeHalf.pendingVerification, true);
+
+  // Late check-in (09:20:01 -> 20:30:00) = Pending Verification
+  const late = calculateShiftWage("09:20:01", "20:30:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: emp.id,
+    workDate: "2026-12-25",
+    employeeSalary: sal,
+  });
+  assert.equal(late.dailyWage, 0, `${emp.name} late check-in`);
+  assert.equal(late.pendingVerification, true);
+  assert.equal(late.isLate, true);
+
+  // Missing check-in / check-out / invalid order = Pending Verification
+  const missIn = calculateShiftWage("", "20:30:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: emp.id,
+    workDate: "2026-12-25",
+    employeeSalary: sal,
+  });
+  assert.equal(missIn.missingPunch, true);
+  assert.equal(missIn.dailyWage, 0);
+
+  const missOut = calculateShiftWage("09:00:00", "", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: emp.id,
+    workDate: "2026-12-25",
+    employeeSalary: sal,
+  });
+  assert.equal(missOut.missingPunch, true);
+  assert.equal(missOut.dailyWage, 0);
+
+  const invOrder = calculateShiftWage("20:30:00", "09:00:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: emp.id,
+    workDate: "2026-12-25",
+    employeeSalary: sal,
+  });
+  assert.equal(invOrder.missingPunch, true);
+  assert.equal(invOrder.dailyWage, 0);
+
+  // Future-only effective date guard: 2026-12-24 stays untouched/pending
+  const beforeEff = calculateShiftWage("09:00:00", "20:30:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: emp.id,
+    workDate: "2026-12-24",
+    employeeSalary: sal,
+  });
+  assert.equal(beforeEff.dailyWage, 0);
+  assert.equal(beforeEff.pendingVerification, true);
+}
+
+console.log("ALL EMPLOYEE SHIFT SALARY TESTS PASSED (168/168 assertions)");

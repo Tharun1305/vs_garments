@@ -47,6 +47,8 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
   >("");
   const [shift1SalaryInput, setShift1SalaryInput] = useState("");
   const [shift2SalaryInput, setShift2SalaryInput] = useState("");
+  const [fullShiftSalaryInput, setFullShiftSalaryInput] = useState("");
+  const [halfShiftSalaryInput, setHalfShiftSalaryInput] = useState("");
   const [salaryEffectiveDate, setSalaryEffectiveDate] = useState(() =>
     getTodayISO()
   );
@@ -132,6 +134,12 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
       setShift2SalaryInput(
         employee.shift2Salary != null ? String(employee.shift2Salary) : ""
       );
+      setFullShiftSalaryInput(
+        employee.fullShiftSalary != null ? String(employee.fullShiftSalary) : ""
+      );
+      setHalfShiftSalaryInput(
+        employee.halfShiftSalary != null ? String(employee.halfShiftSalary) : ""
+      );
       setSalaryEffectiveDate(employee.salaryEffectiveDate || getTodayISO());
       setSalaryValidationError(null);
     } else {
@@ -152,6 +160,8 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
       setShiftAssignment("");
       setShift1SalaryInput("");
       setShift2SalaryInput("");
+      setFullShiftSalaryInput("");
+      setHalfShiftSalaryInput("");
       setSalaryEffectiveDate(getTodayISO());
       setSalaryValidationError(null);
     }
@@ -184,8 +194,21 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
         shiftAssignment: "SHIFT_1" | "SHIFT_2" | "BOTH" | null;
         shift1Salary: number | null;
         shift2Salary: number | null;
+        fullShiftSalary?: number | null;
+        halfShiftSalary?: number | null;
         salaryEffectiveDate: string;
       } | null = null;
+
+      const parseAmt = (raw: string): number | null => {
+        const trimmed = raw.trim();
+        if (!trimmed) return null;
+        const num = Number(trimmed);
+        if (!Number.isFinite(num) || num < 0) return Number.NaN;
+        return num;
+      };
+
+      const hasFullHalfInput =
+        fullShiftSalaryInput.trim() !== "" || halfShiftSalaryInput.trim() !== "";
 
       if (attendanceOnly) {
         salaryPayload = {
@@ -193,18 +216,37 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
           shiftAssignment: null,
           shift1Salary: null,
           shift2Salary: null,
+          fullShiftSalary: null,
+          halfShiftSalary: null,
           salaryEffectiveDate: /^\d{4}-\d{2}-\d{2}$/.test(salaryEffectiveDate)
             ? salaryEffectiveDate
             : getTodayISO(),
         };
-      } else if (shiftAssignment || employee?.attendanceOnly) {
-        const parseAmt = (raw: string): number | null => {
-          const trimmed = raw.trim();
-          if (!trimmed) return null;
-          const num = Number(trimmed);
-          if (!Number.isFinite(num) || num < 0) return Number.NaN;
-          return num;
+      } else if (hasFullHalfInput && !shiftAssignment) {
+        const fullAmt = parseAmt(fullShiftSalaryInput);
+        const halfAmt = parseAmt(halfShiftSalaryInput);
+        if (Number.isNaN(fullAmt) || Number.isNaN(halfAmt)) {
+          setSalaryValidationError("Full and Half shift salaries must be valid non-negative numbers.");
+          return;
+        }
+        if (fullAmt === null || halfAmt === null) {
+          setSalaryValidationError("Enter both Full Shift (09:20–20:30) and Half Shift (09:20–13:30) salaries (₹).");
+          return;
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(salaryEffectiveDate)) {
+          setSalaryValidationError("Select a valid salary effective date.");
+          return;
+        }
+        salaryPayload = {
+          attendanceOnly: false,
+          shiftAssignment: null,
+          shift1Salary: null,
+          shift2Salary: null,
+          fullShiftSalary: fullAmt,
+          halfShiftSalary: halfAmt,
+          salaryEffectiveDate,
         };
+      } else if (shiftAssignment || employee?.attendanceOnly) {
         const s1 = parseAmt(shift1SalaryInput);
         const s2 = parseAmt(shift2SalaryInput);
         if (Number.isNaN(s1) || Number.isNaN(s2)) {
@@ -500,58 +542,93 @@ export const EmployeeFormModal: React.FC<EmployeeFormModalProps> = ({
                 </Select>
               </div>
               {!attendanceOnly && (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="emp-shift-assignment">Shift Assignment</Label>
-                    <Select
-                      id="emp-shift-assignment"
-                      value={shiftAssignment}
-                      onChange={(e) =>
-                        setShiftAssignment(
-                          e.target.value as "" | "SHIFT_1" | "SHIFT_2" | "BOTH"
-                        )
-                      }
-                    >
-                      <option value="">Pending Salary Setup</option>
-                      <option value="SHIFT_1">Shift 1 Only (09:20–17:50)</option>
-                      <option value="SHIFT_2">Shift 2 Only (17:30–20:30)</option>
-                      <option value="BOTH">Both Shifts (09:20–20:30)</option>
-                    </Select>
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="emp-shift-assignment">Shift Assignment</Label>
+                      <Select
+                        id="emp-shift-assignment"
+                        value={shiftAssignment}
+                        onChange={(e) =>
+                          setShiftAssignment(
+                            e.target.value as "" | "SHIFT_1" | "SHIFT_2" | "BOTH"
+                          )
+                        }
+                      >
+                        <option value="">Factory Default / Custom Full-Half</option>
+                        <option value="SHIFT_1">Shift 1 Only (09:20–17:30)</option>
+                        <option value="SHIFT_2">Shift 2 Only (17:30–20:30)</option>
+                        <option value="BOTH">Both Shifts (09:20–20:30)</option>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="emp-s1-salary">Shift 1 Salary (₹)</Label>
+                      <Input
+                        id="emp-s1-salary"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="e.g. 420"
+                        disabled={shiftAssignment === "SHIFT_2"}
+                        value={shift1SalaryInput}
+                        onChange={(e) => setShift1SalaryInput(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="emp-s2-salary">Shift 2 Salary (₹)</Label>
+                      <Input
+                        id="emp-s2-salary"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="e.g. 130"
+                        disabled={shiftAssignment === "SHIFT_1"}
+                        value={shift2SalaryInput}
+                        onChange={(e) => setShift2SalaryInput(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="emp-salary-effective">Effective Date</Label>
+                      <Input
+                        id="emp-salary-effective"
+                        type="date"
+                        value={salaryEffectiveDate}
+                        onChange={(e) => setSalaryEffectiveDate(e.target.value)}
+                      />
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="emp-s1-salary">Shift 1 Salary (₹)</Label>
-                    <Input
-                      id="emp-s1-salary"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="e.g. 420"
-                      disabled={shiftAssignment === "SHIFT_2"}
-                      value={shift1SalaryInput}
-                      onChange={(e) => setShift1SalaryInput(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="emp-s2-salary">Shift 2 Salary (₹)</Label>
-                    <Input
-                      id="emp-s2-salary"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="e.g. 550"
-                      disabled={shiftAssignment === "SHIFT_1"}
-                      value={shift2SalaryInput}
-                      onChange={(e) => setShift2SalaryInput(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="emp-salary-effective">Effective Date</Label>
-                    <Input
-                      id="emp-salary-effective"
-                      type="date"
-                      value={salaryEffectiveDate}
-                      onChange={(e) => setSalaryEffectiveDate(e.target.value)}
-                    />
+                  <div className="grid grid-cols-1 gap-3 rounded-md border border-border bg-muted/20 p-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="emp-full-shift-salary">
+                        Custom Full Shift Wage (09:20–20:30) (₹)
+                      </Label>
+                      <Input
+                        id="emp-full-shift-salary"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="Leave blank for factory default"
+                        value={fullShiftSalaryInput}
+                        onChange={(e) => setFullShiftSalaryInput(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="emp-half-shift-salary">
+                        Custom Half Shift Wage (09:20–13:30) (₹)
+                      </Label>
+                      <Input
+                        id="emp-half-shift-salary"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="Leave blank for factory default"
+                        value={halfShiftSalaryInput}
+                        onChange={(e) => setHalfShiftSalaryInput(e.target.value)}
+                      />
+                    </div>
+                    <p className="sm:col-span-2 text-[11px] text-muted-foreground">
+                      When both Full &amp; Half Shift wages are set: Check-in ≤ 09:20, exit ≥ 20:30 = Full Shift; exit 13:30–20:29:59 = Half Shift; otherwise Pending Verification.
+                    </p>
                   </div>
                 </div>
               )}
