@@ -8,7 +8,7 @@ export interface ShiftWageRules {
 }
 
 export const DEFAULT_SHIFT_WAGE_RULES: ShiftWageRules = {
-  shift1MaxCheckIn: "09:00",
+  shift1MaxCheckIn: "09:20",
   shift1MinCheckOut: "17:30",
   shift1Pay: 420,
   shift2MaxCheckIn: "17:30",
@@ -58,6 +58,7 @@ export interface WageCalculationOutput {
   assignedShift?: EmployeeShiftAssignment | null;
   isLate?: boolean;
   lateMinutes?: number;
+  notes?: string;
 }
 
 export interface RawPunchInput {
@@ -137,10 +138,10 @@ export function calculateShiftWage(
 
   // Employee-specific shift & salary mode (when employeeSalary is supplied)
   if (empSal !== undefined) {
-    const S1_MAX_IN = 9 * 60 + 20;
-    const S1_MIN_OUT = 17 * 60 + 50;
-    const S2_MIN_IN = 17 * 60 + 30;
-    const S2_MIN_OUT = 20 * 60 + 30;
+    const S1_MAX_IN = parseTimeToMinutes(rules.shift1MaxCheckIn) ?? 9 * 60 + 20;
+    const S1_MIN_OUT = parseTimeToMinutes(rules.shift1MinCheckOut) ?? 17 * 60 + 30;
+    const S2_MIN_IN = parseTimeToMinutes(rules.shift2MaxCheckIn) ?? 17 * 60 + 30;
+    const S2_MIN_OUT = parseTimeToMinutes(rules.shift2MinCheckOut) ?? 20 * 60 + 30;
 
     if (empSal.attendanceOnly) {
       const checkMorningLate = empSal.shiftAssignment !== "SHIFT_2";
@@ -159,172 +160,210 @@ export function calculateShiftWage(
         assignedShift: empSal.shiftAssignment ?? null,
         isLate: lateForMorning,
         lateMinutes: lateForMorning && inMins !== null ? inMins - S1_MAX_IN : 0,
+        notes: "Attendance Only — Wage Not Applicable",
       };
     }
 
     const assignment = empSal.shiftAssignment;
     const s1 = empSal.shift1Salary;
     const s2 = empSal.shift2Salary;
-    const unconfigured =
-      !assignment ||
-      (assignment === "SHIFT_1" && (s1 === null || !Number.isFinite(s1))) ||
-      (assignment === "SHIFT_2" && (s2 === null || !Number.isFinite(s2))) ||
-      (assignment === "BOTH" &&
-        (s1 === null || !Number.isFinite(s1) || s2 === null || !Number.isFinite(s2)));
 
-    if (unconfigured) {
-      const lateForMorning = inMins !== null && inMins > S1_MAX_IN;
-      return {
-        shift1Completed: false,
-        shift2Completed: false,
-        shift1Pay: 0,
-        shift2Pay: 0,
-        dailyWage: 0,
-        shiftBreakdown: "Pending Verification",
-        missingPunch: hasMissing,
-        pendingVerification: true,
-        verificationStatus: "Pending",
-        assignedShift: assignment ?? null,
-        isLate: lateForMorning,
-        lateMinutes: lateForMorning && inMins !== null ? inMins - S1_MAX_IN : 0,
-      };
-    }
+    // When shift_assignment is explicitly set, validate that required custom salary amounts exist.
+    if (assignment) {
+      const missingCustomAmount =
+        (assignment === "SHIFT_1" && (s1 === null || !Number.isFinite(s1))) ||
+        (assignment === "SHIFT_2" && (s2 === null || !Number.isFinite(s2))) ||
+        (assignment === "BOTH" &&
+          (s1 === null || !Number.isFinite(s1) || s2 === null || !Number.isFinite(s2)));
 
-    if (
-      options?.workDate &&
-      empSal.salaryEffectiveDate &&
-      options.workDate < empSal.salaryEffectiveDate
-    ) {
-      return {
-        shift1Completed: false,
-        shift2Completed: false,
-        shift1Pay: 0,
-        shift2Pay: 0,
-        dailyWage: 0,
-        shiftBreakdown: "Pending Verification",
-        missingPunch: hasMissing,
-        pendingVerification: true,
-        verificationStatus: "Pending",
-        assignedShift: assignment,
-      };
-    }
-
-    if (hasMissing) {
-      const lateForMorning =
-        (assignment === "SHIFT_1" || assignment === "BOTH") &&
-        inMins !== null &&
-        inMins > S1_MAX_IN;
-      return {
-        shift1Completed: false,
-        shift2Completed: false,
-        shift1Pay: 0,
-        shift2Pay: 0,
-        dailyWage: 0,
-        shiftBreakdown: "Missing Punch",
-        missingPunch: true,
-        pendingVerification: true,
-        verificationStatus: "Pending",
-        assignedShift: assignment,
-        isLate: lateForMorning,
-        lateMinutes: lateForMorning && inMins !== null ? inMins - S1_MAX_IN : 0,
-      };
-    }
-
-    if (assignment === "SHIFT_1") {
-      if (inMins <= S1_MAX_IN && outMins >= S1_MIN_OUT) {
-        const pay = Math.max(0, Number(s1) || 0);
-        return {
-          shift1Completed: true,
-          shift2Completed: false,
-          shift1Pay: pay,
-          shift2Pay: 0,
-          dailyWage: pay,
-          shiftBreakdown: "Shift 1",
-          missingPunch: false,
-          pendingVerification: false,
-          verificationStatus: "Verified",
-          assignedShift: assignment,
-          isLate: false,
-          lateMinutes: 0,
-        };
-      }
-    } else if (assignment === "SHIFT_2") {
-      if (inMins >= S2_MIN_IN && outMins >= S2_MIN_OUT) {
-        const pay = Math.max(0, Number(s2) || 0);
+      if (missingCustomAmount) {
+        const lateForMorning =
+          (assignment === "SHIFT_1" || assignment === "BOTH") &&
+          inMins !== null &&
+          inMins > S1_MAX_IN;
         return {
           shift1Completed: false,
-          shift2Completed: true,
+          shift2Completed: false,
           shift1Pay: 0,
-          shift2Pay: pay,
-          dailyWage: pay,
-          shiftBreakdown: "Shift 2",
-          missingPunch: false,
-          pendingVerification: false,
-          verificationStatus: "Verified",
+          shift2Pay: 0,
+          dailyWage: 0,
+          shiftBreakdown: "Pending Verification",
+          missingPunch: hasMissing,
+          pendingVerification: true,
+          verificationStatus: "Pending",
           assignedShift: assignment,
-          isLate: false,
-          lateMinutes: 0,
+          isLate: lateForMorning,
+          lateMinutes: lateForMorning && inMins !== null ? inMins - S1_MAX_IN : 0,
+          notes: `Missing employee salary configuration for ${assignment}`,
         };
       }
-    } else if (assignment === "BOTH") {
-      if (inMins <= S1_MAX_IN && outMins >= S2_MIN_OUT) {
-        const pay1 = Math.max(0, Number(s1) || 0);
-        const pay2 = Math.max(0, Number(s2) || 0);
-        return {
-          shift1Completed: true,
-          shift2Completed: true,
-          shift1Pay: pay1,
-          shift2Pay: pay2,
-          dailyWage: pay1 + pay2,
-          shiftBreakdown: "Both",
-          missingPunch: false,
-          pendingVerification: false,
-          verificationStatus: "Verified",
-          assignedShift: assignment,
-          isLate: false,
-          lateMinutes: 0,
-        };
-      }
-    }
 
-    if (
-      options?.verificationStatus === "Verified" &&
-      options.approvedWage !== undefined
-    ) {
-      const approved = Math.max(0, Number(options.approvedWage) || 0);
+      if (
+        options?.workDate &&
+        empSal.salaryEffectiveDate &&
+        options.workDate < empSal.salaryEffectiveDate
+      ) {
+        return {
+          shift1Completed: false,
+          shift2Completed: false,
+          shift1Pay: 0,
+          shift2Pay: 0,
+          dailyWage: 0,
+          shiftBreakdown: "Pending Verification",
+          missingPunch: hasMissing,
+          pendingVerification: true,
+          verificationStatus: "Pending",
+          assignedShift: assignment,
+          notes: `Salary configuration effective from ${empSal.salaryEffectiveDate}`,
+        };
+      }
+
+      if (hasMissing) {
+        const lateForMorning =
+          (assignment === "SHIFT_1" || assignment === "BOTH") &&
+          inMins !== null &&
+          inMins > S1_MAX_IN;
+        const reason =
+          inMins === null
+            ? "Missing check-in punch"
+            : outMins === null
+              ? "Missing check-out punch"
+              : `Invalid punch order (${checkIn} to ${checkOut})`;
+        return {
+          shift1Completed: false,
+          shift2Completed: false,
+          shift1Pay: 0,
+          shift2Pay: 0,
+          dailyWage: 0,
+          shiftBreakdown: "Missing Punch",
+          missingPunch: true,
+          pendingVerification: true,
+          verificationStatus: "Pending",
+          assignedShift: assignment,
+          isLate: lateForMorning,
+          lateMinutes: lateForMorning && inMins !== null ? inMins - S1_MAX_IN : 0,
+          notes: reason,
+        };
+      }
+
+      if (assignment === "SHIFT_1") {
+        if (inMins <= S1_MAX_IN && outMins >= S1_MIN_OUT) {
+          const pay = Math.max(0, Number(s1) || 0);
+          return {
+            shift1Completed: true,
+            shift2Completed: false,
+            shift1Pay: pay,
+            shift2Pay: 0,
+            dailyWage: pay,
+            shiftBreakdown: "Shift 1",
+            missingPunch: false,
+            pendingVerification: false,
+            verificationStatus: "Verified",
+            assignedShift: assignment,
+            isLate: false,
+            lateMinutes: 0,
+            notes: "",
+          };
+        }
+      } else if (assignment === "SHIFT_2") {
+        if (inMins >= S2_MIN_IN && outMins >= S2_MIN_OUT) {
+          const pay = Math.max(0, Number(s2) || 0);
+          return {
+            shift1Completed: false,
+            shift2Completed: true,
+            shift1Pay: 0,
+            shift2Pay: pay,
+            dailyWage: pay,
+            shiftBreakdown: "Shift 2",
+            missingPunch: false,
+            pendingVerification: false,
+            verificationStatus: "Verified",
+            assignedShift: assignment,
+            isLate: false,
+            lateMinutes: 0,
+            notes: "",
+          };
+        }
+      } else if (assignment === "BOTH") {
+        if (inMins <= S1_MAX_IN && outMins >= S2_MIN_OUT) {
+          const pay1 = Math.max(0, Number(s1) || 0);
+          const pay2 = Math.max(0, Number(s2) || 0);
+          return {
+            shift1Completed: true,
+            shift2Completed: true,
+            shift1Pay: pay1,
+            shift2Pay: pay2,
+            dailyWage: pay1 + pay2,
+            shiftBreakdown: "Both",
+            missingPunch: false,
+            pendingVerification: false,
+            verificationStatus: "Verified",
+            assignedShift: assignment,
+            isLate: false,
+            lateMinutes: 0,
+            notes: "",
+          };
+        }
+      }
+
+      if (
+        options?.verificationStatus === "Verified" &&
+        options.approvedWage !== undefined
+      ) {
+        const approved = Math.max(0, Number(options.approvedWage) || 0);
+        return {
+          shift1Completed: approved > 0 && assignment !== "SHIFT_2",
+          shift2Completed: approved > 0 && assignment !== "SHIFT_1",
+          shift1Pay: assignment !== "SHIFT_2" ? approved : 0,
+          shift2Pay: assignment === "SHIFT_2" ? approved : 0,
+          dailyWage: approved,
+          shiftBreakdown: approved > 0 ? assignment : "None",
+          missingPunch: false,
+          pendingVerification: false,
+          verificationStatus: "Verified",
+          assignedShift: assignment,
+          notes: "",
+        };
+      }
+
+      const lateForMorning =
+        (assignment === "SHIFT_1" || assignment === "BOTH") && inMins > S1_MAX_IN;
+      const reason = lateForMorning
+        ? `Late check-in (${checkIn}, ${inMins - S1_MAX_IN}m after ${rules.shift1MaxCheckIn})`
+        : assignment === "SHIFT_2" && inMins < S2_MIN_IN
+          ? `Early Shift 2 check-in (${checkIn}, before ${rules.shift2MaxCheckIn})`
+          : assignment === "SHIFT_1" && outMins < S1_MIN_OUT
+            ? `Early check-out (${checkOut}, before ${rules.shift1MinCheckOut})`
+            : `Early check-out (${checkOut}, before ${rules.shift2MinCheckOut})`;
       return {
-        shift1Completed: approved > 0 && assignment !== "SHIFT_2",
-        shift2Completed: approved > 0 && assignment !== "SHIFT_1",
-        shift1Pay: assignment !== "SHIFT_2" ? approved : 0,
-        shift2Pay: assignment === "SHIFT_2" ? approved : 0,
-        dailyWage: approved,
-        shiftBreakdown: approved > 0 ? assignment : "None",
+        shift1Completed: false,
+        shift2Completed: false,
+        shift1Pay: 0,
+        shift2Pay: 0,
+        dailyWage: 0,
+        shiftBreakdown: "Pending Verification",
         missingPunch: false,
-        pendingVerification: false,
-        verificationStatus: "Verified",
+        pendingVerification: true,
+        verificationStatus: "Pending",
         assignedShift: assignment,
+        isLate: lateForMorning,
+        lateMinutes: lateForMorning ? inMins - S1_MAX_IN : 0,
+        notes: reason,
       };
     }
-
-    const lateForMorning =
-      (assignment === "SHIFT_1" || assignment === "BOTH") && inMins > S1_MAX_IN;
-    return {
-      shift1Completed: false,
-      shift2Completed: false,
-      shift1Pay: 0,
-      shift2Pay: 0,
-      dailyWage: 0,
-      shiftBreakdown: "Pending Verification",
-      missingPunch: false,
-      pendingVerification: true,
-      verificationStatus: "Pending",
-      assignedShift: assignment,
-      isLate: lateForMorning,
-      lateMinutes: lateForMorning ? inMins - S1_MAX_IN : 0,
-    };
+    // No explicit employee-specific shift override -> fall through to approved factory default rules:
+    // Shift 1: <= 09:20 to >= 17:30 = ₹420; 1.5 Shift: <= 09:20 to >= 20:30 = ₹550
   }
 
   if (inMins === null || outMins === null || outMins <= inMins) {
+    const s1MaxIn = parseTimeToMinutes(rules.shift1MaxCheckIn) ?? 9 * 60 + 20;
+    const lateForMorning = inMins !== null && inMins > s1MaxIn;
+    const reason =
+      inMins === null
+        ? "Missing check-in punch"
+        : outMins === null
+          ? "Missing check-out punch"
+          : `Invalid punch order (${checkIn} to ${checkOut})`;
     return {
       shift1Completed: false,
       shift2Completed: false,
@@ -335,10 +374,13 @@ export function calculateShiftWage(
       missingPunch: true,
       pendingVerification: true,
       verificationStatus: "Pending",
+      isLate: lateForMorning,
+      lateMinutes: lateForMorning && inMins !== null ? inMins - s1MaxIn : 0,
+      notes: reason,
     };
   }
 
-  const s1MaxIn = parseTimeToMinutes(rules.shift1MaxCheckIn) ?? 9 * 60;
+  const s1MaxIn = parseTimeToMinutes(rules.shift1MaxCheckIn) ?? 9 * 60 + 20;
   const s1MinOut = parseTimeToMinutes(rules.shift1MinCheckOut) ?? 17 * 60 + 30;
   const s2MinOut = parseTimeToMinutes(rules.shift2MinCheckOut) ?? 20 * 60 + 30;
 
@@ -442,6 +484,10 @@ export function calculateShiftWage(
     };
   }
 
+  const lateForMorning = inMins > s1MaxIn;
+  const pendingReason = lateForMorning
+    ? `Late check-in (${checkIn}, ${inMins - s1MaxIn}m after ${rules.shift1MaxCheckIn})`
+    : `Early check-out (${checkOut}, before ${rules.shift1MinCheckOut})`;
   return {
     shift1Completed: false,
     shift2Completed: false,
@@ -452,6 +498,9 @@ export function calculateShiftWage(
     missingPunch: false,
     pendingVerification: true,
     verificationStatus: "Pending",
+    isLate: lateForMorning,
+    lateMinutes: lateForMorning ? inMins - s1MaxIn : 0,
+    notes: pendingReason,
   };
 }
 

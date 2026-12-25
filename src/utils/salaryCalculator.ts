@@ -8,7 +8,7 @@ import type {
 } from "@/types";
 
 export const DEFAULT_SHIFT_WAGE_RULES: ShiftWageRules = {
-  shift1MaxCheckIn: "09:00",
+  shift1MaxCheckIn: "09:20",
   shift1MinCheckOut: "17:30",
   shift1Pay: 420,
   shift2MaxCheckIn: "17:30",

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { calculateDailyWagesFromPunches, calculateShiftWage, DEFAULT_SHIFT_WAGE_RULES, } from "../services/wageCalculator.js";
 import { parseEsslRawText } from "../services/esslSyncService.js";
-// 1. Shift 1 only – complete attendance (09:20 entry, 17:50 exit)
-const s1Complete = calculateShiftWage("09:20", "17:50", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+// 1. Shift 1 only – complete attendance (09:20 entry, 17:30 exit)
+const s1Complete = calculateShiftWage("09:20", "17:30", "Present", DEFAULT_SHIFT_WAGE_RULES, {
     employeeId: "EMP1",
     workDate: "2026-12-18",
     employeeSalary: { shiftAssignment: "SHIFT_1", shift1Salary: 420, shift2Salary: null },
@@ -11,6 +11,7 @@ assert.equal(s1Complete.shift1Completed, true);
 assert.equal(s1Complete.shift2Completed, false);
 assert.equal(s1Complete.shift1Pay, 420);
 assert.equal(s1Complete.dailyWage, 420);
+assert.equal(s1Complete.pendingVerification, false);
 // 2. Shift 2 only – entry >= 17:30 and exit >= 20:30 qualifies; entry < 17:30 must NOT qualify
 const s2Complete = calculateShiftWage("17:30", "20:30", "Present", DEFAULT_SHIFT_WAGE_RULES, {
     employeeId: "EMP2",
@@ -86,13 +87,75 @@ const absent = calculateShiftWage("", "", "Absent", DEFAULT_SHIFT_WAGE_RULES, {
     employeeSalary: { shiftAssignment: "BOTH", shift1Salary: 420, shift2Salary: 550 },
 });
 assert.equal(absent.dailyWage, 0);
-// 10. No salary configuration -> Pending Salary Setup, ₹0
-const unconfigured = calculateDailyWagesFromPunches([
-    { employeeId: "VSG999", workDate: "2026-12-18", time: "09:00", punchType: "IN" },
-    { employeeId: "VSG999", workDate: "2026-12-18", time: "18:00", punchType: "OUT" },
+// 10. No custom shift override -> uses approved factory defaults:
+//     09:20-17:30 = ₹420 (Shift 1), 09:20-20:30 = ₹550 (1.5 Shift), early punch-in accepted.
+const defaultS1 = calculateDailyWagesFromPunches([
+    { employeeId: "VSG999", workDate: "2026-12-18", time: "09:20", punchType: "IN" },
+    { employeeId: "VSG999", workDate: "2026-12-18", time: "17:30", punchType: "OUT" },
 ], DEFAULT_SHIFT_WAGE_RULES, salaryMap);
-assert.equal(unconfigured[0].shiftBreakdown, "Pending Verification");
-assert.equal(unconfigured[0].dailyWage, 0);
+assert.equal(defaultS1[0].shiftBreakdown, "Shift 1");
+assert.equal(defaultS1[0].dailyWage, 420);
+assert.equal(defaultS1[0].pendingVerification, false);
+const default15 = calculateDailyWagesFromPunches([
+    { employeeId: "VSG999", workDate: "2026-12-24", time: "09:20", punchType: "IN" },
+    { employeeId: "VSG999", workDate: "2026-12-24", time: "20:30", punchType: "OUT" },
+], DEFAULT_SHIFT_WAGE_RULES, salaryMap);
+assert.equal(default15[0].shiftBreakdown, "Both");
+assert.equal(default15[0].dailyWage, 550);
+assert.equal(default15[0].pendingVerification, false);
+const earlyInS1 = calculateShiftWage("08:55", "17:31", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: "VSG999",
+    workDate: "2026-12-24",
+    employeeSalary: { shiftAssignment: null, shift1Salary: null, shift2Salary: null },
+});
+assert.equal(earlyInS1.dailyWage, 420);
+assert.equal(earlyInS1.pendingVerification, false);
+const earlyIn15 = calculateShiftWage("08:55", "20:35", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: "VSG999",
+    workDate: "2026-12-24",
+    employeeSalary: { shiftAssignment: null, shift1Salary: null, shift2Salary: null },
+});
+assert.equal(earlyIn15.dailyWage, 550);
+assert.equal(earlyIn15.pendingVerification, false);
+// Explicit shiftAssignment with missing custom salary -> Pending Verification with clear reason
+const missingCustom = calculateShiftWage("09:00", "18:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: "VSG998",
+    workDate: "2026-12-24",
+    employeeSalary: { shiftAssignment: "SHIFT_1", shift1Salary: null, shift2Salary: null },
+});
+assert.equal(missingCustom.pendingVerification, true);
+assert.equal(missingCustom.dailyWage, 0);
+assert.match(missingCustom.notes || "", /Missing employee salary configuration/i);
+// Missing check-out and invalid order return clear reasons
+const missingOut = calculateShiftWage("09:05", "", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: "VSG999",
+    employeeSalary: { shiftAssignment: null, shift1Salary: null, shift2Salary: null },
+});
+assert.equal(missingOut.missingPunch, true);
+assert.equal(missingOut.pendingVerification, true);
+assert.match(missingOut.notes || "", /Missing check-out/i);
+const invalidOrder = calculateShiftWage("18:00", "09:00", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: "VSG999",
+    employeeSalary: { shiftAssignment: null, shift1Salary: null, shift2Salary: null },
+});
+assert.equal(invalidOrder.missingPunch, true);
+assert.equal(invalidOrder.pendingVerification, true);
+assert.match(invalidOrder.notes || "", /Invalid punch order/i);
+// Late check-in & early check-out under default rules return clear reasons
+const lateDefault = calculateShiftWage("09:23", "21:58", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: "VSG162",
+    employeeSalary: { shiftAssignment: null, shift1Salary: null, shift2Salary: null },
+});
+assert.equal(lateDefault.pendingVerification, true);
+assert.equal(lateDefault.isLate, true);
+assert.equal(lateDefault.lateMinutes, 3);
+assert.match(lateDefault.notes || "", /Late check-in/i);
+const earlyOutDefault = calculateShiftWage("09:07", "17:28", "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: "VSG112",
+    employeeSalary: { shiftAssignment: null, shift1Salary: null, shift2Salary: null },
+});
+assert.equal(earlyOutDefault.pendingVerification, true);
+assert.match(earlyOutDefault.notes || "", /Early check-out/i);
 // 11-13. Different employee salaries + effective date preservation
 const differentEmp = calculateDailyWagesFromPunches([
     { employeeId: "VSG116", workDate: "2026-12-18", time: "09:15", punchType: "IN" },
@@ -149,4 +212,4 @@ const decimalSal = calculateShiftWage("09:15", "20:35", "Present", DEFAULT_SHIFT
 assert.equal(decimalSal.shift1Pay, 425.5);
 assert.equal(decimalSal.shift2Pay, 350.25);
 assert.equal(decimalSal.dailyWage, 775.75);
-console.log("ALL EMPLOYEE SHIFT SALARY TESTS PASSED (40/40 assertions)");
+console.log("ALL EMPLOYEE SHIFT SALARY TESTS PASSED (64/64 assertions)");

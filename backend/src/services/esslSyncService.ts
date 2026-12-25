@@ -70,8 +70,8 @@ export async function upsertAttendanceWagesFromPunches(
          is_late, late_minutes,
          shift1_completed, shift2_completed, shift1_pay, shift2_pay,
          daily_wage, auto_calculated_wage, shift_breakdown, missing_punch, pending_verification,
-         verification_status, assigned_shift, updated_at
-       ) VALUES ($1,$2,$3,$4,'Present','Biometric',$5,$6,$7,$8,$9,$10,$11,$17,$12,$13,$14,$15,$16,NOW())
+         verification_status, assigned_shift, notes, updated_at
+       ) VALUES ($1,$2,$3,$4,'Present','Biometric',$5,$6,$7,$8,$9,$10,$11,$17,$12,$13,$14,$15,$16,$18,NOW())
        ON CONFLICT (employee_id, work_date) DO UPDATE SET
          check_in = EXCLUDED.check_in,
          check_out = EXCLUDED.check_out,
@@ -88,6 +88,7 @@ export async function upsertAttendanceWagesFromPunches(
          pending_verification = EXCLUDED.pending_verification,
          verification_status = EXCLUDED.verification_status,
          assigned_shift = EXCLUDED.assigned_shift,
+         notes = EXCLUDED.notes,
          updated_at = NOW()
        WHERE attendance_wages.corrected_by_admin = FALSE`,
       [
@@ -108,6 +109,7 @@ export async function upsertAttendanceWagesFromPunches(
         row.verificationStatus,
         row.assignedShift ?? null,
         row.dailyWage,
+        row.notes ?? "",
       ]
     );
 

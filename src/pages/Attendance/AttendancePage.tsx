@@ -157,6 +157,11 @@ const AttendanceDesktopRow = React.memo<AttendanceItemProps>(
               {" • "}
               S2: {record.shift2Completed ? "✓" : "—"} {formatCurrencyINR(record.shift2Pay || 0)}
             </div>
+            {record.pendingVerification && record.notes && (
+              <div className="text-[10px] text-amber-600 dark:text-amber-400">
+                {record.notes}
+              </div>
+            )}
             {record.correctedByAdmin && (
               <div className="text-[10px] text-amber-600 dark:text-amber-400">
                 Auto: {formatCurrencyINR(record.autoCalculatedWage ?? 0)} → Final: {formatCurrencyINR(record.dailyWage || 0)}
