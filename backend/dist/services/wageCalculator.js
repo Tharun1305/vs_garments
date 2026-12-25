@@ -24,6 +24,28 @@ export function getSingleShiftFixedWage(employeeId) {
     const val = SINGLE_SHIFT_FIXED_DAILY_WAGE[employeeId.trim().toUpperCase()];
     return typeof val === "number" ? val : null;
 }
+export function parseTimeToSeconds(time) {
+    if (!time)
+        return null;
+    const parts = time.trim().split(":");
+    if (parts.length < 2)
+        return null;
+    const h = Number(parts[0]);
+    const m = Number(parts[1]);
+    const s = parts.length >= 3 ? Number(parts[2]) : 0;
+    if (!Number.isInteger(h) ||
+        !Number.isInteger(m) ||
+        !Number.isInteger(s) ||
+        h < 0 ||
+        h > 23 ||
+        m < 0 ||
+        m > 59 ||
+        s < 0 ||
+        s > 59) {
+        return null;
+    }
+    return h * 3600 + m * 60 + s;
+}
 export function parseTimeToMinutes(time) {
     if (!time)
         return null;
@@ -44,8 +66,8 @@ export function parseTimeToMinutes(time) {
 }
 /**
  * Strict Two-Punch Salary Rules:
- * - Day Shift (₹420): Check-in <= 09:00 AM AND Check-out >= 17:30 and < 20:30
- * - Full Day (₹550): Check-in <= 09:00 AM AND Check-out >= 20:30
+ * - Day Shift (₹420): Check-in <= 09:20 AM AND Check-out >= 17:30 and < 20:30
+ * - Full Day / 1.5 Shift (₹550): Check-in <= 09:20 AM AND Check-out >= 20:30
  * - Non-qualifying work punches -> Pending Verification (₹0 until admin review)
  */
 export function calculateShiftWage(checkIn, checkOut, status = "Present", rules = DEFAULT_SHIFT_WAGE_RULES, options) {
@@ -66,7 +88,9 @@ export function calculateShiftWage(checkIn, checkOut, status = "Present", rules 
     }
     const inMins = parseTimeToMinutes(checkIn);
     const outMins = parseTimeToMinutes(checkOut);
-    const hasMissing = inMins === null || outMins === null || outMins <= inMins;
+    const inSecs = parseTimeToSeconds(checkIn);
+    const outSecs = parseTimeToSeconds(checkOut);
+    const hasMissing = inMins === null || outMins === null || inSecs === null || outSecs === null || outSecs <= inSecs;
     // Employee-specific shift & salary mode (when employeeSalary is supplied)
     if (empSal !== undefined) {
         const S1_MAX_IN = parseTimeToMinutes(rules.shift1MaxCheckIn) ?? 9 * 60 + 20;
@@ -292,8 +316,10 @@ export function calculateShiftWage(checkIn, checkOut, status = "Present", rules 
         };
     }
     const s1MaxIn = parseTimeToMinutes(rules.shift1MaxCheckIn) ?? 9 * 60 + 20;
-    const s1MinOut = parseTimeToMinutes(rules.shift1MinCheckOut) ?? 17 * 60 + 30;
     const s2MinOut = parseTimeToMinutes(rules.shift2MinCheckOut) ?? 20 * 60 + 30;
+    const s1MaxInSecs = parseTimeToSeconds(rules.shift1MaxCheckIn) ?? (9 * 60 + 20) * 60;
+    const s1MinOutSecs = parseTimeToSeconds(rules.shift1MinCheckOut) ?? (17 * 60 + 30) * 60;
+    const s2MinOutSecs = parseTimeToSeconds(rules.shift2MinCheckOut) ?? (20 * 60 + 30) * 60;
     const singleShiftWage = getSingleShiftFixedWage(options?.employeeId);
     if (singleShiftWage !== null) {
         if (inMins <= s1MaxIn && outMins >= s2MinOut) {
@@ -337,7 +363,7 @@ export function calculateShiftWage(checkIn, checkOut, status = "Present", rules 
         };
     }
     const fullDayPay = rules.shift1Pay + rules.shift2Pay;
-    if (inMins <= s1MaxIn && outMins >= s2MinOut) {
+    if (inSecs !== null && outSecs !== null && inSecs <= s1MaxInSecs && outSecs >= s2MinOutSecs) {
         return {
             shift1Completed: true,
             shift2Completed: true,
@@ -350,7 +376,7 @@ export function calculateShiftWage(checkIn, checkOut, status = "Present", rules 
             verificationStatus: "Verified",
         };
     }
-    if (inMins <= s1MaxIn && outMins >= s1MinOut && outMins < s2MinOut) {
+    if (inSecs !== null && outSecs !== null && inSecs <= s1MaxInSecs && outSecs >= s1MinOutSecs && outSecs < s2MinOutSecs) {
         return {
             shift1Completed: true,
             shift2Completed: false,

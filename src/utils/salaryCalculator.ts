@@ -76,8 +76,8 @@ export function parseTimeToMinutes(time?: string): number | null {
 
 /**
  * Strict Two-Punch Salary Rules:
- * - Day Shift (₹420): Check-in <= 09:00 AM AND Check-out >= 05:30 PM and < 08:30 PM
- * - Full Day (₹550): Check-in <= 09:00 AM AND Check-out >= 08:30 PM
+ * - Day Shift (₹420): Check-in <= 09:20 AM AND Check-out >= 05:30 PM and < 08:30 PM
+ * - Full Day / 1.5 Shift (₹550): Check-in <= 09:20 AM AND Check-out >= 08:30 PM
  * - No third punch or separate evening shift payout.
  * - Missing punch => ₹0 with missingPunch + pendingVerification alert.
  * - Punches not satisfying the rules => ₹0 with pendingVerification = true for admin review,
@@ -150,7 +150,7 @@ export function calculateShiftWage(
     };
   }
 
-  const s1MaxIn = parseTimeToMinutes(rules.shift1MaxCheckIn) ?? 9 * 60;
+  const s1MaxIn = parseTimeToMinutes(rules.shift1MaxCheckIn) ?? 9 * 60 + 20;
   const s1MinOut = parseTimeToMinutes(rules.shift1MinCheckOut) ?? 17 * 60 + 30;
   const s2MinOut = parseTimeToMinutes(rules.shift2MinCheckOut) ?? 20 * 60 + 30;
 
@@ -204,7 +204,7 @@ export function calculateShiftWage(
 
   const fullDayPay = rules.shift1Pay + rules.shift2Pay;
 
-  // Full Day: Check-in <= 09:00 AND Check-out >= 20:30
+  // Full Day / 1.5 Shift: Check-in <= 09:20 AND Check-out >= 20:30
   if (inMins <= s1MaxIn && outMins >= s2MinOut) {
     return {
       shift1Completed: true,
@@ -219,7 +219,7 @@ export function calculateShiftWage(
     };
   }
 
-  // Day Shift: Check-in <= 09:00 AND Check-out >= 17:30 and < 20:30
+  // Day Shift: Check-in <= 09:20 AND Check-out >= 17:30 and < 20:30
   if (inMins <= s1MaxIn && outMins >= s1MinOut && outMins < s2MinOut) {
     return {
       shift1Completed: true,

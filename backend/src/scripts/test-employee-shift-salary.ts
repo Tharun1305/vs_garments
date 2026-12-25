@@ -269,4 +269,31 @@ assert.equal(decimalSal.shift1Pay, 425.5);
 assert.equal(decimalSal.shift2Pay, 350.25);
 assert.equal(decimalSal.dailyWage, 775.75);
 
-console.log("ALL EMPLOYEE SHIFT SALARY TESTS PASSED (64/64 assertions)");
+// Exact 11 authoritative boundary cases
+const boundaryCases: Array<[string, string, number, boolean]> = [
+  ["09:00", "17:29", 0, true],
+  ["09:00", "17:30", 420, false],
+  ["09:10", "17:31", 420, false],
+  ["09:20", "18:46", 420, false],
+  ["09:20", "20:27", 420, false],
+  ["09:20", "20:29", 420, false],
+  ["09:20:00", "20:29:59", 420, false],
+  ["09:20", "20:30", 550, false],
+  ["09:20:01", "20:30:00", 0, true],
+  ["09:20", "20:31", 550, false],
+  ["09:00", "21:00", 550, false],
+  ["09:21", "21:00", 0, true],
+  ["", "21:00", 0, true],
+  ["09:00", "", 0, true],
+];
+for (const [ci, co, expectedWage, expectedPending] of boundaryCases) {
+  const res = calculateShiftWage(ci, co, "Present", DEFAULT_SHIFT_WAGE_RULES, {
+    employeeId: "VSG999",
+    workDate: "2026-12-24",
+    employeeSalary: { shiftAssignment: null, shift1Salary: null, shift2Salary: null },
+  });
+  assert.equal(res.dailyWage, expectedWage, `Wage mismatch for ${ci} -> ${co}`);
+  assert.equal(res.pendingVerification, expectedPending, `Pending mismatch for ${ci} -> ${co}`);
+}
+
+console.log("ALL EMPLOYEE SHIFT SALARY TESTS PASSED (92/92 assertions)");
